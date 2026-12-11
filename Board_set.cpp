@@ -43,6 +43,18 @@ bool Board_set::detect_collision (bool buffer_active) const {
     return false;
 }
 
+bool Board_set::detect_collision (bool buffer_active, const std::array<bool, 3>& active_boards) const {
+    auto pair_intersects = [&] (int i, int j) {
+        if ( ! active_boards[i] || ! active_boards[j] )
+            return false;
+        if ( buffer_active )
+            return CGAL::do_intersect(boards[i].profile_buffered, boards[j].profile_buffered);
+        return CGAL::do_intersect(boards[i].profile, boards[j].profile);
+    };
+
+    return pair_intersects(0, 1) || pair_intersects(1, 2) || pair_intersects(0, 2);
+}
+
 bool Board_set::detect_vignette_fov_small (bool buffer_active) const {
     if ( buffer_active ) {
 

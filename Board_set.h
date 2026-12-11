@@ -17,6 +17,7 @@ public:
     Board_set ();
 
     bool detect_collision (bool buffer_active) const ;
+    bool detect_collision (bool buffer_active, const std::array<bool, 3>& active_boards) const ;
     bool detect_vignette_fov_small (bool buffer_active) const;
     bool detect_vignette_fov_large (bool buffer_active) const;
 

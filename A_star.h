@@ -6,6 +6,7 @@
 #define LITTLE_PROGRAM_A_STAR_H
 
 
+#include <array>
 #include <unordered_map>
 #include <vector>
 #include <iostream>
@@ -46,12 +47,16 @@ private:
         }
     };
 
-    std::vector<State> search (State& start, const State& goal, bool goal_locked_boards = true);
+    std::vector<State> search (State& start, const State& goal, const std::array<bool, 3>& active_boards = {true, true, true}, bool goal_locked_boards = true);
     long estimate_distance (const State& current, const State& goal);
     bool is_goal_reached (const State& current, const State& goal);
-    bool is_valid_state (const State& state, Board_set& board_set);
-    std::vector<State> get_next_states (const State& current, const State& goal, Board_set& board_set, bool goal_locked_boards);
+    bool is_valid_state (const State& state, Board_set& board_set, const std::array<bool, 3>& active_boards);
+    std::vector<State> get_next_states (const State& current, const State& goal, Board_set& board_set, bool goal_locked_boards, const std::array<bool, 3>& active_boards);
     std::vector<State> reconstruct_path (const std::unordered_map<State, State, State_hasher, State_equal>& came_from, const State& current);
+
+    // Independence Detection: checks whether the time-aligned paths of boards 'a' and 'b' collide at some step.
+    // 'reference' provides the position of the third (inactive) board, needed only to build a full State.
+    bool has_conflict (int a, int b, const std::vector<State>& path_a, const std::vector<State>& path_b, const State& reference);
 
     long goal_x_local[3] = {};
     long goal_y_local[3] = {};
