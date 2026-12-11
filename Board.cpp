@@ -3,6 +3,7 @@
 //
 
 #include "Board.h"
+#include <array>
 #include "CAD_coordinates.h"
 
 Board::Board(Board_type t): velocity(BOARDS_CRUISE_VELOCITY), type(t) {
@@ -90,7 +91,15 @@ Board::Board(Board_type t): velocity(BOARDS_CRUISE_VELOCITY), type(t) {
         pom_safe_zone.push_back(CAD_coordinates::Q2);
     }
 
-    profile_buffered = enlarge(profile, BOARD_PROFILE_BUFFER_WIDTH);
+    // enlarge is slow (exact arithmetic): compute it once per board type and reuse it
+    static std::array<Polygon, 3> buffered_cache;
+    static std::array<bool, 3> buffered_cached = {false, false, false};
+    const int k = static_cast<int>(t);
+    if ( !buffered_cached[k] ) {
+        buffered_cache[k] = enlarge(profile, BOARD_PROFILE_BUFFER_WIDTH);
+        buffered_cached[k] = true;
+    }
+    profile_buffered = buffered_cache[k];
 
     // Rotation is needed to align the CAD reference system with ours
     rotate(profile, M_PI / 2.);

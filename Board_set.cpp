@@ -26,16 +26,16 @@ Board_set::Board_set () : boards{ Board(Board_type::board_0), Board(Board_type::
 bool Board_set::detect_collision (bool buffer_active) const {
     if ( buffer_active ) {
 
-        if ( CGAL::do_intersect(boards[0].profile_buffered, boards[1].profile_buffered) ||
-             CGAL::do_intersect(boards[1].profile_buffered, boards[2].profile_buffered) ||
-             CGAL::do_intersect(boards[0].profile_buffered, boards[2].profile_buffered) )
+        if ( polygons_intersect(boards[0].profile_buffered, boards[1].profile_buffered) ||
+             polygons_intersect(boards[1].profile_buffered, boards[2].profile_buffered) ||
+             polygons_intersect(boards[0].profile_buffered, boards[2].profile_buffered) )
             return true;
 
     } else {
 
-        if ( CGAL::do_intersect(boards[0].profile, boards[1].profile) ||
-             CGAL::do_intersect(boards[1].profile, boards[2].profile) ||
-             CGAL::do_intersect(boards[0].profile, boards[2].profile) )
+        if ( polygons_intersect(boards[0].profile, boards[1].profile) ||
+             polygons_intersect(boards[1].profile, boards[2].profile) ||
+             polygons_intersect(boards[0].profile, boards[2].profile) )
             return true;
 
     }
@@ -48,8 +48,8 @@ bool Board_set::detect_collision (bool buffer_active, const std::array<bool, 3>&
         if ( ! active_boards[i] || ! active_boards[j] )
             return false;
         if ( buffer_active )
-            return CGAL::do_intersect(boards[i].profile_buffered, boards[j].profile_buffered);
-        return CGAL::do_intersect(boards[i].profile, boards[j].profile);
+            return polygons_intersect(boards[i].profile_buffered, boards[j].profile_buffered);
+        return polygons_intersect(boards[i].profile, boards[j].profile);
     };
 
     return pair_intersects(0, 1) || pair_intersects(1, 2) || pair_intersects(0, 2);
@@ -59,13 +59,13 @@ bool Board_set::detect_vignette_fov_small (bool buffer_active) const {
     if ( buffer_active ) {
 
         for (const auto& board : boards)
-            if (CGAL::do_intersect(board.profile_buffered, fov_small))
+            if (polygons_intersect(board.profile_buffered, fov_small))
                 return true;
 
     } else {
 
         for (const auto& board : boards)
-            if (CGAL::do_intersect(board.profile, fov_small))
+            if (polygons_intersect(board.profile, fov_small))
                 return true;
 
     }
@@ -77,13 +77,13 @@ bool Board_set::detect_vignette_fov_large (bool buffer_active) const {
     if (buffer_active) {
 
         for (const auto& board : boards)
-            if (CGAL::do_intersect(board.profile_buffered, fov_large))
+            if (polygons_intersect(board.profile_buffered, fov_large))
                 return true;
 
     } else {
 
         for (const auto& board : boards)
-            if (CGAL::do_intersect(board.profile, fov_large))
+            if (polygons_intersect(board.profile, fov_large))
                 return true;
 
     }

@@ -6,13 +6,14 @@
 #define LITTLE_PROGRAM_HELPER_H
 
 
-#include <CGAL/Simple_cartesian.h>
+#include <CGAL/Exact_predicates_inexact_constructions_kernel.h>
+#include <CGAL/Exact_predicates_exact_constructions_kernel.h>
 #include <CGAL/draw_polygon_set_2.h>
 #include <CGAL/Aff_transformation_2.h>
 #include <CGAL/approximated_offset_2.h>
 #include <CGAL/Boolean_set_operations_2.h>
 
-typedef CGAL::Simple_cartesian<double> Kernel;
+typedef CGAL::Exact_predicates_inexact_constructions_kernel Kernel;
 typedef Kernel::Point_2 Point;
 typedef CGAL::Vector_2<Kernel> Vector;
 typedef CGAL::Polygon_2<Kernel> Polygon;
@@ -74,9 +75,14 @@ inline void rotate (Point& point, double angle_radians) {
     point = rotation.transform(point);
 }
 
-//TODO: check if the function works correctly
+// The offset is computed with an exact kernel: approximated_offset_2 builds circular arcs
+// whose end points must lie exactly on the circle, which double arithmetic cannot guarantee.
 inline Polygon enlarge (const Polygon& polygon, double offset) {
-    Polygon p = polygon;
+    typedef CGAL::Exact_predicates_exact_constructions_kernel Exact_kernel;
+
+    CGAL::Polygon_2<Exact_kernel> p;
+    for (const auto& vertex : polygon)
+        p.push_back(Exact_kernel::Point_2(vertex.x(), vertex.y()));
     if (p.is_clockwise_oriented())
         p.reverse_orientation();
 
@@ -92,6 +98,23 @@ inline Polygon enlarge (const Polygon& polygon, double offset) {
     }
 
     return enlarged_poly;
+}
+
+// True if the two polygons touch or overlap. Uses only predicates (no constructions),
+// which are exact with the Epick kernel.
+inline bool polygons_intersect (const Polygon& a, const Polygon& b) {
+    for (auto ea = a.edges_begin(); ea != a.edges_end(); ++ea)
+        for (auto eb = b.edges_begin(); eb != b.edges_end(); ++eb)
+            if ( CGAL::do_intersect(*ea, *eb) )
+                return true;
+
+    // No edge crossing: either disjoint or one polygon is inside the other
+    if ( a.bounded_side(b.vertex(0)) != CGAL::ON_UNBOUNDED_SIDE )
+        return true;
+    if ( b.bounded_side(a.vertex(0)) != CGAL::ON_UNBOUNDED_SIDE )
+        return true;
+
+    return false;
 }
 
 inline long convert (double continuous_coordinate) {
