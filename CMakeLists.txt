@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 4.2)
 
-project(little_program)
+project(Pathfinder)
 
 set(CMAKE_CXX_STANDARD 20)
 
@@ -10,7 +10,7 @@ find_package(CGAL REQUIRED)
 
 find_package(SFML 2.6 COMPONENTS graphics window system REQUIRED)
 
-add_executable(little_program
+add_executable(Pathfinder
                 Asterism.cpp
                 Board.cpp
                 Board_set.cpp
@@ -21,7 +21,7 @@ add_executable(little_program
                 Animation.cpp
                 main.cpp)
 
-target_link_libraries(little_program
+target_link_libraries(Pathfinder
                         CGAL::CGAL
                         sfml-graphics
                         sfml-window
