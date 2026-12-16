@@ -131,6 +131,7 @@ constexpr long GOAL_REACHED_TOLERANCE = 30500; // 1000 units == 1 mm
 constexpr long SEARCH_GRID_SIZE = 30; // 30 * 1000 units
 constexpr long TIE_BREAK = 100;
 constexpr long WEIGHT = 2;
+constexpr double SEARCH_TIME_LIMIT = 300.; // ms, the A* of one move gives up after this time (empty path)
 
 constexpr double CONVERSION_FACTOR_DOUBLE = 1000.; // *** DO NOT CHANGE! ***    1000 units == 1 mm
 constexpr long CONVERSION_FACTOR_LONG = 1000; // *** DO NOT CHANGE! ***

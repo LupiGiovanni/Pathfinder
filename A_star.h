@@ -7,6 +7,7 @@
 
 
 #include <array>
+#include <chrono>
 #include <unordered_map>
 #include <vector>
 #include <iostream>
@@ -60,6 +61,10 @@ private:
 
     long goal_x_local[3] = {};
     long goal_y_local[3] = {};
+
+    // Time guard: every search of one move stops at 'deadline' (see SEARCH_TIME_LIMIT)
+    std::chrono::steady_clock::time_point deadline;
+    bool timed_out = false;
 };
 
 

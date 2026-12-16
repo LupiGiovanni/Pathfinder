@@ -19,6 +19,9 @@ std::vector<Asterism> A_star::search (const Asterism& start, const Asterism& des
     State start_state = convert(aligned_start);
     State goal_state = convert(aligned_destination);
 
+    deadline = std::chrono::steady_clock::now() + std::chrono::microseconds(static_cast<long>(SEARCH_TIME_LIMIT * 1000.));
+    timed_out = false;
+
     static constexpr std::array<bool, 3> ALL_ACTIVE = {true, true, true};
 
     // ---- Phase 1: three independent searches, one per board ------------------------------
@@ -37,7 +40,7 @@ std::vector<Asterism> A_star::search (const Asterism& start, const Asterism& des
         single_paths[b] = search(start_state, single_goal, active, false);
 
         if ( single_paths[b].empty() )
-            return {}; // if a board cannot reach its target even alone, there is no solution
+            return {}; // no solution (a board cannot reach its target even alone), or time limit
     }
 
     size_t max_length = 0;
@@ -80,8 +83,10 @@ std::vector<Asterism> A_star::search (const Asterism& start, const Asterism& des
         active[b] = true;
 
         std::vector<State> pair_path = search(start_state, pair_goal, active, true);
-        if ( pair_path.empty() )
+        if ( pair_path.empty() && !timed_out )
             pair_path = search(start_state, pair_goal, active, false);
+        if ( timed_out )
+            return {};
 
         if ( pair_path.empty() ) {
             need_full_search = true;
@@ -118,8 +123,10 @@ std::vector<Asterism> A_star::search (const Asterism& start, const Asterism& des
 
     if ( need_full_search ) {
         state_path = search(start_state, goal_state, ALL_ACTIVE, true);
-        if ( state_path.empty() )
+        if ( state_path.empty() && !timed_out )
             state_path = search(start_state, goal_state, ALL_ACTIVE, false);
+        if ( timed_out )
+            return {};
     }
 
     std::vector<Asterism> asterism_path;
@@ -192,6 +199,11 @@ std::vector<State> A_star::search (State& start, const State& goal, const std::a
                        << " current.g=" << current.g << "\n";
         }
         // *******************************************************
+
+        if ( iterations % 64 == 0 && std::chrono::steady_clock::now() > deadline ) {
+            timed_out = true;
+            return {};
+        }
 
         if (g_so_far.contains(current) && current.g > g_so_far[current])
             continue;
