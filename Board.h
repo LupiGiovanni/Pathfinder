@@ -22,6 +22,9 @@ private:
     Polygon pom_range;
     Polygon pom_safe_zone;
 
+    Vector axis_up;         // unit vectors of the two motion axes (they define the search lattice)
+    Vector axis_right;
+
     double velocity;
     Board_type type;
 

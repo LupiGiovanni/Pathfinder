@@ -39,6 +39,10 @@ public:
     bool is_destination_in_range (const Asterism& aligned_destination) const;
     bool is_destination_reached (const Asterism& aligned_destination, double tolerance = DESTINATION_REACHED_TOLERANCE) const;
 
+    // Motion axes of board i (used by the lattice of the search)
+    Vector axis_up (int i) const { return boards[i].axis_up; }
+    Vector axis_right (int i) const { return boards[i].axis_right; }
+
 private:
     std::array<Board, 3> boards;
 

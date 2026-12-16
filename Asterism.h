@@ -6,7 +6,7 @@
 #define LITTLE_PROGRAM_ASTERISM_H
 
 #include <array>
-#include "State.h"
+#include "helper.h"
 
 struct Asterism {
     Asterism ();
@@ -17,22 +17,6 @@ struct Asterism {
 
     std::array<Point, 3> p;
 };
-
-inline State convert (const Asterism& asterism) {
-    std::array<Discrete_point, 3> arr;
-    for (int i = 0; i < 3; i++)
-        arr[i] = convert( asterism.p[i] );
-    State s (arr);
-    return s;
-}
-
-inline Asterism convert (const State& state) {
-    std::array<Point, 3> arr;
-    for (int i = 0; i < 3; i++)
-        arr[i] = convert( state.p[i] );
-    Asterism a (arr);
-    return a;
-}
 
 
 #endif //LITTLE_PROGRAM_ASTERISM_H

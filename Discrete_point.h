@@ -8,6 +8,8 @@
 
 #include "helper.h"
 
+// A node of the search lattice of one board: number of cells along its two motion axes
+// (x along 'up', y along 'right'), counted from the start position of the board.
 struct Discrete_point {
     Discrete_point ();
     Discrete_point (long x, long y);
@@ -18,22 +20,6 @@ struct Discrete_point {
     long x;
     long y;
 };
-
-inline Discrete_point convert (const Point& continuous_point) {
-    Discrete_point dp (
-        convert( continuous_point.x() ),
-        convert( continuous_point.y() )
-    );
-    return dp;
-}
-
-inline Point convert (const Discrete_point& discrete_point) {
-    Point cp (
-        convert( discrete_point.x ),
-        convert( discrete_point.y )
-    );
-    return cp;
-}
 
 
 #endif //LITTLE_PROGRAM_DISCRETE_POINT_H

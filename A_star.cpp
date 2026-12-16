@@ -3,10 +3,20 @@
 //
 
 #include <queue>
+#include <cmath>
 #include <limits>
 #include "A_star.h"
 
 #include "helper.h"
+
+namespace {
+
+constexpr int DIRECTIONS_COUNT = 5;
+constexpr long DIRECTION_UP[DIRECTIONS_COUNT]    = {0, 1, -1, 0,  0};  // {wait, up, down, right, left}
+constexpr long DIRECTION_RIGHT[DIRECTIONS_COUNT] = {0, 0,  0, 1, -1};
+constexpr long STEP_COST = static_cast<long>(SEARCH_GRID_SIZE * 1000.); // one step, in thousandths of mm (as before)
+
+} // namespace
 
 std::vector<Asterism> A_star::search (const Asterism& start, const Asterism& destination) {
     // Aligned copies: the asterisms received are not reordered
@@ -16,8 +26,12 @@ std::vector<Asterism> A_star::search (const Asterism& start, const Asterism& des
     if (!board_set.align(aligned_start, aligned_destination))
         return {};
 
-    State start_state = convert(aligned_start);
-    State goal_state = convert(aligned_destination);
+    lattice_origin = aligned_start;
+    for (int b = 0; b < 3; b++) {
+        axis_up[b] = board_set.axis_up(b);
+        axis_right[b] = board_set.axis_right(b);
+    }
+    State start_state; // every board on the node (0, 0) of its lattice, that is its start
 
     deadline = std::chrono::steady_clock::now() + std::chrono::microseconds(static_cast<long>(SEARCH_TIME_LIMIT * 1000.));
     timed_out = false;
@@ -30,9 +44,8 @@ std::vector<Asterism> A_star::search (const Asterism& start, const Asterism& des
     std::array<std::vector<State>, 3> single_paths;
 
     for (int b = 0; b < 3; b++) {
-        State single_goal = goal_state;
-        for (int o = 0; o < 3; o++)
-            if (o != b) single_goal.p[o] = start_state.p[o];
+        Asterism single_goal = aligned_start;      // the other boards stay at their start
+        single_goal.p[b] = aligned_destination.p[b];
 
         std::array<bool, 3> active = {false, false, false};
         active[b] = true;
@@ -75,8 +88,8 @@ std::vector<Asterism> A_star::search (const Asterism& start, const Asterism& des
         else if (conflict_12) { a = 1; b = 2; c = 0; }
         else                  { a = 0; b = 2; c = 1; }
 
-        State pair_goal = goal_state;
-        pair_goal.p[c] = start_state.p[c];
+        Asterism pair_goal = aligned_destination;
+        pair_goal.p[c] = aligned_start.p[c];
 
         std::array<bool, 3> active = {false, false, false};
         active[a] = true;
@@ -122,16 +135,16 @@ std::vector<Asterism> A_star::search (const Asterism& start, const Asterism& des
     }
 
     if ( need_full_search ) {
-        state_path = search(start_state, goal_state, ALL_ACTIVE, true);
+        state_path = search(start_state, aligned_destination, ALL_ACTIVE, true);
         if ( state_path.empty() && !timed_out )
-            state_path = search(start_state, goal_state, ALL_ACTIVE, false);
+            state_path = search(start_state, aligned_destination, ALL_ACTIVE, false);
         if ( timed_out )
             return {};
     }
 
     std::vector<Asterism> asterism_path;
     for (const auto& state : state_path)
-        asterism_path.push_back(convert(state));
+        asterism_path.push_back(get_asterism(state));
     return asterism_path;
 }
 
@@ -151,7 +164,7 @@ bool A_star::has_conflict (int a, int b, const std::vector<State>& path_a, const
         s.p[b] = path_b[t].p[b];
         s.p[c] = reference.p[c]; // irrelevant: pairs (a,c) and (b,c) are not checked here
 
-        Asterism asterism = convert(s);
+        Asterism asterism = get_asterism(s);
         bs.teleport(asterism);
 
         if ( bs.detect_collision(true, active) )
@@ -161,7 +174,7 @@ bool A_star::has_conflict (int a, int b, const std::vector<State>& path_a, const
     return false;
 }
 
-std::vector<State> A_star::search (State& start, const State& goal, const std::array<bool, 3>& active_boards, bool goal_locked_boards) {
+std::vector<State> A_star::search (State& start, const Asterism& goal, const std::array<bool, 3>& active_boards, bool goal_locked_boards) {
     Board_set board_set;
 
     std::priority_queue<State, std::vector<State>, State_comparator> frontier;
@@ -170,13 +183,15 @@ std::vector<State> A_star::search (State& start, const State& goal, const std::a
     came_from.reserve(1 << 16);
     g_so_far.reserve(1 << 16);
 
+    this->goal = goal;
     for (int i = 0; i < 3; i++) {
-        goal_x_local[i] = transform_to_x_local(goal.p[i].x, goal.p[i].y, i);
-        goal_y_local[i] = transform_to_y_local(goal.p[i].x, goal.p[i].y, i);
+        const Vector d = goal.p[i] - lattice_origin.p[i];
+        goal_up[i] = dot(d, axis_up[i]) / SEARCH_GRID_SIZE;
+        goal_right[i] = dot(d, axis_right[i]) / SEARCH_GRID_SIZE;
     }
 
     start.g = 0;
-    start.f = estimate_distance(start, goal);
+    start.f = estimate_distance(start);
     g_so_far[start] = 0;
     frontier.push(start);
 
@@ -208,18 +223,18 @@ std::vector<State> A_star::search (State& start, const State& goal, const std::a
         if (g_so_far.contains(current) && current.g > g_so_far[current])
             continue;
 
-        if ( is_goal_reached(current, goal) )
+        if ( is_goal_reached(current) )
             return reconstruct_path(came_from, current);
 
-        std::vector<State> next_states = get_next_states(current, goal, board_set, goal_locked_boards, active_boards);
+        std::vector<State> next_states = get_next_states(current, board_set, goal_locked_boards, active_boards);
 
         for ( auto& s : next_states ) {
-            g_candidate = current.g + ( CONVERSION_FACTOR_LONG * SEARCH_GRID_SIZE );
+            g_candidate = current.g + STEP_COST;
 
             if ( !g_so_far.contains(s) || g_candidate < g_so_far[s] ) {
                 g_so_far[s] = g_candidate;
                 s.g = g_candidate;
-                s.f = s.g + estimate_distance(s, goal);
+                s.f = s.g + estimate_distance(s);
                 came_from[s] = current;
                 frontier.push(s);
             }
@@ -229,18 +244,15 @@ std::vector<State> A_star::search (State& start, const State& goal, const std::a
     return {};
 }
 
-long A_star::estimate_distance (const State& current, const State& goal) {
-    long x_local_current;
-    long y_local_current;
+// Distance along the axes of every board, in thousandths of mm as the cost of a step
+long A_star::estimate_distance (const State& current) {
     long distance;
     long max_distance = 0;
     long sum_distance = 0;
 
     for (int i = 0; i < 3; i++) {
-        x_local_current = transform_to_x_local(current.p[i].x, current.p[i].y, i);
-        y_local_current = transform_to_y_local(current.p[i].x, current.p[i].y, i);
-
-        distance = std::abs( x_local_current - goal_x_local[i] ) + std::abs( y_local_current - goal_y_local[i] );
+        const double cells = std::abs( current.p[i].x - goal_up[i] ) + std::abs( current.p[i].y - goal_right[i] );
+        distance = std::lround( cells * STEP_COST );
         max_distance = std::max(max_distance, distance);
         sum_distance += distance;
     }
@@ -248,24 +260,23 @@ long A_star::estimate_distance (const State& current, const State& goal) {
     return ( max_distance + (sum_distance / TIE_BREAK) ) * WEIGHT;
 }
 
-bool A_star::is_goal_reached (const State& current, const State& goal) {
-    long dx;
-    long dy;
+bool A_star::is_board_at_goal (const State& current, int board) const {
+    // As before: tolerance on the global x and y axes (the exact arrival comes with step 3c)
+    const Point p = get_position(current, board);
+    return std::abs(p.x() - goal.p[board].x()) <= GOAL_REACHED_TOLERANCE &&
+           std::abs(p.y() - goal.p[board].y()) <= GOAL_REACHED_TOLERANCE;
+}
 
-    for (int i = 0; i < 3; i++) {
-        dx = std::abs( current.p[i].x - goal.p[i].x );
-        dy = std::abs( current.p[i].y - goal.p[i].y );
-
-        if (dx > GOAL_REACHED_TOLERANCE || dy > GOAL_REACHED_TOLERANCE)
+bool A_star::is_goal_reached (const State& current) {
+    for (int i = 0; i < 3; i++)
+        if ( ! is_board_at_goal(current, i) )
             return false;
-    }
 
     return true;
 }
 
-//TODO: check if conversion from long to double causes problems
 bool A_star::is_valid_state (const State& state, Board_set& board_set, const std::array<bool, 3>& active_boards) {
-    Asterism a = convert (state);
+    Asterism a = get_asterism(state);
 
     if ( ! board_set.is_destination_in_range(a) )
         return false;
@@ -280,7 +291,7 @@ bool A_star::is_valid_state (const State& state, Board_set& board_set, const std
         return ! board_set.detect_collision(true, active_boards) && ! board_set.detect_vignette_fov_large(true);
 }
 
-std::vector<State> A_star::get_next_states (const State& current, const State& goal, Board_set& board_set, bool restrict_finished_boards, const std::array<bool, 3>& active_boards) {
+std::vector<State> A_star::get_next_states (const State& current, Board_set& board_set, bool restrict_finished_boards, const std::array<bool, 3>& active_boards) {
     std::vector<State> next_vector;
     State next;
 
@@ -290,28 +301,12 @@ std::vector<State> A_star::get_next_states (const State& current, const State& g
     int k_max = active_boards[2] ? DIRECTIONS_COUNT : 1;
 
     if ( restrict_finished_boards ) {
-        long dx, dy;
-
-        if ( active_boards[0] ) {
-            dx = std::abs(current.p[0].x - goal.p[0].x);
-            dy = std::abs(current.p[0].y - goal.p[0].y);
-            if (dx <= GOAL_REACHED_TOLERANCE && dy <= GOAL_REACHED_TOLERANCE)
-                i_max = 1;
-        }
-
-        if ( active_boards[1] ) {
-            dx = std::abs(current.p[1].x - goal.p[1].x);
-            dy = std::abs(current.p[1].y - goal.p[1].y);
-            if (dx <= GOAL_REACHED_TOLERANCE && dy <= GOAL_REACHED_TOLERANCE)
-                j_max = 1;
-        }
-
-        if ( active_boards[2] ) {
-            dx = std::abs(current.p[2].x - goal.p[2].x);
-            dy = std::abs(current.p[2].y - goal.p[2].y);
-            if (dx <= GOAL_REACHED_TOLERANCE && dy <= GOAL_REACHED_TOLERANCE)
-                k_max = 1;
-        }
+        if ( active_boards[0] && is_board_at_goal(current, 0) )
+            i_max = 1;
+        if ( active_boards[1] && is_board_at_goal(current, 1) )
+            j_max = 1;
+        if ( active_boards[2] && is_board_at_goal(current, 2) )
+            k_max = 1;
     }
 
     for (int i = 0; i < i_max; i++) {
@@ -321,12 +316,12 @@ std::vector<State> A_star::get_next_states (const State& current, const State& g
                     continue;
 
                 next = current;
-                next.p[0].x += DX[0][i] * SEARCH_GRID_SIZE;
-                next.p[0].y += DY[0][i] * SEARCH_GRID_SIZE;
-                next.p[1].x += DX[1][j] * SEARCH_GRID_SIZE;
-                next.p[1].y += DY[1][j] * SEARCH_GRID_SIZE;
-                next.p[2].x += DX[2][k] * SEARCH_GRID_SIZE;
-                next.p[2].y += DY[2][k] * SEARCH_GRID_SIZE;
+                next.p[0].x += DIRECTION_UP[i];
+                next.p[0].y += DIRECTION_RIGHT[i];
+                next.p[1].x += DIRECTION_UP[j];
+                next.p[1].y += DIRECTION_RIGHT[j];
+                next.p[2].x += DIRECTION_UP[k];
+                next.p[2].y += DIRECTION_RIGHT[k];
 
                 if (is_valid_state(next, board_set, active_boards)) {
                     next_vector.push_back(next);
@@ -350,4 +345,13 @@ std::vector<State> A_star::reconstruct_path (const std::unordered_map<State, Sta
     std::ranges::reverse(path);
 
     return path;
+}
+
+Point A_star::get_position (const State& state, int board) const {
+    return lattice_origin.p[board] + axis_up[board] * (state.p[board].x * SEARCH_GRID_SIZE)
+                                   + axis_right[board] * (state.p[board].y * SEARCH_GRID_SIZE);
+}
+
+Asterism A_star::get_asterism (const State& state) const {
+    return Asterism( std::array<Point, 3>{ get_position(state, 0), get_position(state, 1), get_position(state, 2) } );
 }
