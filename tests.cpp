@@ -1,4 +1,4 @@
-// PathfinderOO: automatic tests. Run: ./build/Pathfinder_tests  (exit code 0 = every check passed)
+// Automatic tests. Run: ./build/Pathfinder_tests  (exit code 0 = every check passed)
 
 #include <chrono>
 #include <cstdio>

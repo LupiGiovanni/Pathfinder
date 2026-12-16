@@ -4051,7 +4051,7 @@ inline std::vector<Asterism> cedric_dataset_extended = {
 
 
 // Reads a CSV dataset (one asterism per row: x0,x1,x2,y0,y1,y2; lines starting with '#' are comments),
-// the format of the data/ folder of ClaudePathfinder. Returns false if the file cannot be read.
+// the format of the data/ folder. Returns false if the file cannot be read.
 inline bool load_dataset (const std::string& file_name, std::vector<Asterism>& dataset) {
     std::ifstream in (file_name);
     if ( !in )

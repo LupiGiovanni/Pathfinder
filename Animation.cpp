@@ -247,15 +247,33 @@ void Animation::rotate_clockwise_around_center (sf::ConvexShape& shape, float an
     shape.rotate(angle_degrees);
 }
 
+// The whole drawing in the window, as large as possible and without stretching (black bands on the sides)
+static void fit_view (sf::RenderWindow& window, float drawing_width, float drawing_height) {
+    const float window_ratio = static_cast<float>(window.getSize().x) / window.getSize().y;
+    const float drawing_ratio = drawing_width / drawing_height;
+    sf::View view (sf::FloatRect(0.f, 0.f, drawing_width, drawing_height));
+    if ( window_ratio > drawing_ratio )
+        view.setViewport(sf::FloatRect((1.f - drawing_ratio / window_ratio) / 2.f, 0.f, drawing_ratio / window_ratio, 1.f));
+    else
+        view.setViewport(sf::FloatRect(0.f, (1.f - window_ratio / drawing_ratio) / 2.f, 1.f, window_ratio / drawing_ratio));
+    window.setView(view);
+}
+
 void Animation::animate (const Trajectory& trajectory, const std::string& title) {
     if ( trajectory.get_waypoints().empty() ) {
         std::cout << "Warning: attempted to run Animation::animate but the trajectory is empty (" << trajectory.note << ")" << std::endl;
         return;
     }
 
+    // The drawing is always WINDOW_WIDTH x (WINDOW_HEIGHT + PANEL_HEIGHT); the window starts at 90% of the screen
+    // height at most and can be resized: the drawing is scaled to fit, without stretching (fit_view)
+    const float drawing_width = WINDOW_WIDTH, drawing_height = WINDOW_HEIGHT + PANEL_HEIGHT;
+    const float scale = std::min(1.f, 0.9f * sf::VideoMode::getDesktopMode().height / drawing_height);
     sf::RenderWindow window;
-    window.create(sf::VideoMode(WINDOW_WIDTH, WINDOW_HEIGHT + PANEL_HEIGHT), title, sf::Style::Close | sf::Style::Titlebar);
+    window.create(sf::VideoMode(static_cast<unsigned>(drawing_width * scale), static_cast<unsigned>(drawing_height * scale)),
+                  title, sf::Style::Default);
     window.setFramerateLimit(60);
+    fit_view(window, drawing_width, drawing_height);
 
     Board_set temporary;
     setup_start_asterism(trajectory.get_waypoints().front());
@@ -274,6 +292,8 @@ void Animation::animate (const Trajectory& trajectory, const std::string& title)
                 window.close();
                 return;
             }
+            if ( event.type == sf::Event::Resized )
+                fit_view(window, drawing_width, drawing_height);
             if ( event.type == sf::Event::KeyPressed ) {
                 if ( event.key.code == sf::Keyboard::Right || event.key.code == sf::Keyboard::Escape ) { window.close(); return; }
                 if ( event.key.code == sf::Keyboard::Space ) paused = !paused;

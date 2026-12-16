@@ -1,5 +1,5 @@
 //
-// PathfinderOO: the motion of the three boards in time.
+// The motion of the three boards in time.
 //
 
 #include <algorithm>

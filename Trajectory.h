@@ -1,5 +1,5 @@
 //
-// PathfinderOO: the motion of the three boards in time.
+// The motion of the three boards in time.
 //
 
 #ifndef PATHFINDER_TRAJECTORY_H
@@ -20,8 +20,7 @@
 // stays 4 mm/s.
 //
 // The waypoints are passed "synchronised" only by the lattice A* (equal steps); after the smoothing they are
-// not any more, so the safety is checked IN TIME on the real motion (is_valid = trajectory_valid of
-// ClaudePathfinder), and conflicts are solved with start delays (find_delays).
+// not any more, so the safety is checked IN TIME on the real motion (is_valid), and conflicts are solved with start delays (find_delays).
 class Trajectory {
 public:
     Trajectory () = default;

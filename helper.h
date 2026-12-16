@@ -1,6 +1,6 @@
 //
 // Created by gionimbus on 7/13/26.
-// PathfinderOO: CGAL replaced by the small geometry below; constants of the new planner added.
+// Geometry (no CGAL) and the constants of the planner.
 //
 
 #ifndef PATHFINDER_HELPER_H

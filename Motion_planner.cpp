@@ -1,5 +1,5 @@
 //
-// PathfinderOO: the whole planning of one move.
+// The whole planning of one move.
 //
 
 #include <chrono>
