@@ -42,6 +42,10 @@ bool Board_set::detect_collision (bool buffer_active, const std::array<bool, 3>&
     return pair_collides(0, 1) || pair_collides(1, 2) || pair_collides(0, 2);
 }
 
+double Board_set::calculate_pair_distance (int i, int j) const {
+    return boards[i].calculate_distance(boards[j]);
+}
+
 bool Board_set::detect_vignette_fov_small (bool buffer_active) const {
     const double threshold = buffer_active ? BOARD_PROFILE_BUFFER_WIDTH : 0.;
     for (const auto& board : boards)

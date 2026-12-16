@@ -124,10 +124,10 @@ constexpr double SIMULATION_TIME_STEP = 0.1; // s
 constexpr int MAX_ITERATIONS = 10000;
 constexpr double TECHNICAL_FIELD_RADIUS = 265.2; // mm
 constexpr double BOARD_PROFILE_BUFFER_WIDTH = 10.; // mm
+constexpr double MIN_CLEARANCE = 5.; // mm, real distance always kept between two profiles during the motion (see A_star)
 constexpr double BOARDS_CRUISE_VELOCITY = 4.; // mm/s
 constexpr double DESTINATION_REACHED_TOLERANCE = BOARDS_CRUISE_VELOCITY * SIMULATION_TIME_STEP; // mm
 
-constexpr double GOAL_REACHED_TOLERANCE = 30.5; // mm, along the global x and y axes
 constexpr double SEARCH_GRID_SIZE = 30.; // mm, one cell of the lattice of every board
 constexpr long TIE_BREAK = 100;
 constexpr long WEIGHT = 2;

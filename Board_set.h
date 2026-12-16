@@ -18,6 +18,7 @@ public:
 
     bool detect_collision (bool buffer_active) const ;
     bool detect_collision (bool buffer_active, const std::array<bool, 3>& active_boards) const ;
+    double calculate_pair_distance (int i, int j) const;   // real distance between the profiles of boards i and j
     bool detect_vignette_fov_small (bool buffer_active) const;
     bool detect_vignette_fov_large (bool buffer_active) const;
 

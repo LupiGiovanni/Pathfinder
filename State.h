@@ -14,7 +14,8 @@ struct State {
     explicit State (const std::array<Discrete_point, 3>& points);
     void print () const;
 
-    std::array<Discrete_point, 3> p;
+    std::array<Discrete_point, 3> p;  // lattice node of every board (until it arrives)
+    std::array<int, 3> arrival;       // NOT_ARRIVED, or how the board reached its star with the final L (see A_star)
     long g;
     long f;
 };
