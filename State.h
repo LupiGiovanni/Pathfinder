@@ -24,7 +24,6 @@ struct State {
     std::array<Discrete_point, 3> p;  // lattice node of every board (meaningless once arrived)
     std::array<Phase, 3> phase;
     std::array<int, 3> direction;     // last lattice step of every board (index in DIRECTIONS, 0 = none)
-    long time;                        // step index: used only by the prioritised search (moving obstacles)
     long g;
     long f;
 };

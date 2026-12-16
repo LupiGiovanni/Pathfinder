@@ -24,15 +24,13 @@ std::uint64_t encode (long v) { return static_cast<std::uint64_t>(v + 16384) & 0
 
 } // namespace
 
-// ---- Public search: Independence Detection (or prioritised planning) under a time guard -----------------
+// ---- Public search: Independence Detection under a time guard ---------------------------------------------
 
 bool A_star::search (const Asterism& start_asterism, const Asterism& goal_asterism, const Safety& move_safety,
-                     std::vector<Asterism>& path, std::array<double, 3>& delays, Mode mode, double time_limit) {
+                     std::vector<Asterism>& path, std::array<double, 3>& delays, double time_limit) {
     start = start_asterism;
     goal = goal_asterism;
     safety = move_safety;
-    allow_pauses = mode == Mode::pauses;
-    prioritized = mode == Mode::prioritized;
     substeps = std::clamp(static_cast<int>(std::ceil(SEARCH_GRID_SIZE / safety.spacing - 1e-9)), 1, MAX_SUBSTEPS);
     pair_cache.clear();
     fov_cache.clear();
@@ -45,15 +43,6 @@ bool A_star::search (const Asterism& start_asterism, const Asterism& goal_asteri
     const auto end_time = std::chrono::steady_clock::now() + std::chrono::microseconds(static_cast<long>(time_limit * 1000.));
 
     std::vector<State> merged;
-    if ( prioritized ) {
-        weight = HEURISTIC_WEIGHT;
-        timed_out = false;
-        deadline = end_time;
-        if ( !search_prioritized(merged) )
-            return false;
-        make_path(merged, path, delays);
-        return true;
-    }
 
     // Heavier weights if the time runs out; the last attempt searches the three boards together
     struct Attempt { double weight; double time_share; bool joint; };
@@ -148,59 +137,6 @@ bool A_star::search_independent (std::vector<State>& merged, bool joint) {
     }
 }
 
-// Prioritised planning: every order of the boards is tried; in an order, each board is planned alone, with the
-// rule, against the boards planned before it (moving obstacles, in time). The first order that works wins.
-bool A_star::search_prioritized (std::vector<State>& merged) {
-    std::array<int, 3> order = {0, 1, 2};
-    do {
-        obstacles.assign(1, State());
-        planned = {false, false, false};
-        bool ok = true;
-        for (int b : order) {
-            std::array<bool, 3> active {false, false, false};
-            active[b] = true;
-            const std::vector<State> plan = search(active);
-            if ( plan.empty() ) { ok = false; break; }
-            // add the board to the obstacles, step by step (the shorter plan stays at its last state)
-            const std::size_t length = std::max(plan.size(), obstacles.size());
-            std::vector<State> next (length);
-            for (std::size_t t = 0; t < length; t++) {
-                next[t] = obstacles[ std::min(t, obstacles.size() - 1) ];
-                const State& s = plan[ std::min(t, plan.size() - 1) ];
-                next[t].p[b] = s.p[b];
-                next[t].phase[b] = s.phase[b];
-                next[t].direction[b] = s.direction[b];
-                next[t].time = static_cast<long>(t);
-            }
-            obstacles = next;
-            planned[b] = true;
-        }
-        if ( ok ) {
-            merged = obstacles;
-            return true;
-        }
-        if ( timed_out )
-            return false;
-    } while ( std::next_permutation(order.begin(), order.end()) );
-    return false;
-}
-
-bool A_star::is_valid_against_obstacles (const State& from, int board, int action) {
-    const std::size_t t = std::min(static_cast<std::size_t>(from.time), obstacles.size() - 1);
-    State combined = obstacles[t];
-    std::array<int, 3> actions = t + 1 < obstacles.size() ? get_actions(obstacles[t], obstacles[t + 1]) : std::array<int, 3>{STAY, STAY, STAY};
-    combined.p[board] = from.p[board];
-    combined.phase[board] = from.phase[board];
-    combined.direction[board] = from.direction[board];
-    actions[board] = action;
-    std::array<bool, 3> pairs {false, false, false};
-    for (int p = 0; p < 3; p++) {
-        const int i = PAIRS[p][0], j = PAIRS[p][1];
-        pairs[p] = (i == board && planned[j]) || (j == board && planned[i]);
-    }
-    return is_valid_edge(combined, actions, pairs, {false, false, false});
-}
-
 bool A_star::find_conflict (const std::vector<State>& merged, const std::array<int, 3>& group_of, int& a, int& b) {
     for (int p = 0; p < 3; p++) {
         const int i = PAIRS[p][0], j = PAIRS[p][1];
@@ -245,20 +181,8 @@ std::vector<State> A_star::search (const std::array<bool, 3>& active_boards) {
 
         if ( current.g > g_so_far[current] )
             continue;
-        if ( is_goal_reached(current, active_boards) ) {
-            if ( !prioritized )
-                return reconstruct_path(came_from, current);
-            // prioritised: the board must stay safe on its goal while the obstacles are still moving
-            const int b = static_cast<int>(std::ranges::find(active_boards, true) - active_boards.begin());
-            bool safe = true;
-            for (State still = current; safe && static_cast<std::size_t>(still.time) + 1 < obstacles.size(); still.time++)
-                safe = is_valid_against_obstacles(still, b, STAY);
-            if ( safe )
-                return reconstruct_path(came_from, current);
-            continue;
-        }
-        if ( prioritized && current.time > static_cast<long>(obstacles.size()) + 4 * LATTICE_LIMIT )
-            continue; // waiting forever is not a solution
+        if ( is_goal_reached(current, active_boards) )
+            return reconstruct_path(came_from, current);
 
         if ( ++expansions > MAX_EXPANSIONS ||
              ((expansions & 63) == 0 && std::chrono::steady_clock::now() > deadline) ) {
@@ -277,11 +201,6 @@ std::vector<State> A_star::search (const std::array<bool, 3>& active_boards) {
                 continue;
             if ( !is_valid_edge(current, actions, checked_pairs, checked_fov) ) // the expensive part, done last
                 continue;
-            if ( prioritized ) {
-                const int b = static_cast<int>(std::ranges::find(active_boards, true) - active_boards.begin());
-                if ( !is_valid_against_obstacles(current, b, actions[b]) )
-                    continue;
-            }
 
             g_so_far[next] = g_candidate;
             next.g = g_candidate;
@@ -318,10 +237,10 @@ std::vector<State> A_star::get_next_states (const State& current, const std::arr
     for (int b = 0; b < 3; b++) {
         const Phase phase = current.phase[b];
         if ( !active_boards[b] || phase == Phase::arrived ) { actions[b] = {STAY}; continue; }
-        if ( phase == Phase::waiting || allow_pauses )
-            actions[b].push_back(STAY);                 // waiting at the start = start delay (old A*: anywhere)
+        if ( phase == Phase::waiting )
+            actions[b].push_back(STAY);                 // waiting at the start = start delay
         for (int d = 1; d < DIRECTIONS_COUNT; d++) {
-            if ( phase == Phase::moving && d == REVERSE[ current.direction[b] ] && !allow_pauses )
+            if ( phase == Phase::moving && d == REVERSE[ current.direction[b] ] )
                 continue;                               // a reversal would be a stop
             const long up = current.p[b].x + DIRECTION_UP[d], right = current.p[b].y + DIRECTION_RIGHT[d];
             if ( std::abs(up) > LATTICE_LIMIT || std::abs(right) > LATTICE_LIMIT || !is_in_range(b, up, right) )
@@ -340,7 +259,6 @@ std::vector<State> A_star::get_next_states (const State& current, const std::arr
                 if ( a0 == STAY && a1 == STAY && a2 == STAY )
                     continue;
                 State next = current;
-                next.time = prioritized ? current.time + 1 : 0;
                 for (int b = 0; b < 3; b++) {
                     if ( act[b] == FINISH ) {
                         next.phase[b] = Phase::arrived;
@@ -490,7 +408,7 @@ bool A_star::is_finish_allowed (const State& state, int board) const {
     const Vector leg = goal.p[board] - get_position(state, board);
     if ( leg.length() > SEARCH_GRID_SIZE + 1e-9 )
         return false;
-    if ( state.phase[board] == Phase::moving && !allow_pauses ) { // turn of at most 90 degrees, otherwise it would be a stop
+    if ( state.phase[board] == Phase::moving ) { // turn of at most 90 degrees, otherwise it would be a stop
         const int d = state.direction[board];
         const Vector last = board_set.axis_up(board) * DIRECTION_UP[d] + board_set.axis_right(board) * DIRECTION_RIGHT[d];
         if ( dot(leg, last) < -1e-9 )

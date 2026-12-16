@@ -22,17 +22,8 @@
 // goes straight to the EXACT goal (at most one cell, a turn of at most 90 degrees). Every step lasts the
 // same time (one cell at 4 mm/s = 7.5 s), so the lattice path IS the constant speed motion with delayed
 // starts, and the check of every edge looks at the positions the boards really have at the same instant.
-//
-// Two more modes are the backup strategies of Motion_planner:
-//  - prioritized: the boards are planned one after the other (all the orders are tried), each one with the
-//    rule (it waits only at the start, then never stops) and the boards already planned as moving obstacles,
-//    in time. It finds solutions in which a board waits for another one to pass, that the joint search may
-//    miss under the time limit.
-//  - pauses: the old A*, where a moving board may also stop and reverse at a node. Only its GEOMETRY is used:
-//    it is executed without pauses (constant speed, delays searched again) and verified in time.
 class A_star {
 public:
-    enum class Mode { no_pauses, pauses, prioritized };
 
     A_star () = default;
 
@@ -40,7 +31,7 @@ public:
     // every board. Both asterisms must be aligned. False if no path is found within 'time_limit' ms.
     bool search (const Asterism& start, const Asterism& goal, const Safety& safety,
                  std::vector<Asterism>& path, std::array<double, 3>& delays,
-                 Mode mode = Mode::no_pauses, double time_limit = SEARCH_TIME_LIMIT);
+                 double time_limit = SEARCH_TIME_LIMIT);
 
 private:
     struct State_hasher {
@@ -52,14 +43,13 @@ private:
                 for (std::size_t v : values)
                     h ^= v + 0x9e3779b9 + (h << 6) + (h >> 2);
             }
-            h ^= std::hash<long>{}(state.time) + 0x9e3779b9 + (h << 6) + (h >> 2);
             return h;
         }
     };
 
     struct State_equal {
         bool operator () (const State& first, const State& second) const {
-            return first.p == second.p && first.phase == second.phase && first.direction == second.direction && first.time == second.time;
+            return first.p == second.p && first.phase == second.phase && first.direction == second.direction;
         }
     };
 
@@ -86,10 +76,7 @@ private:
     // Independence Detection: first pair of boards of different groups whose time-aligned paths conflict
     bool find_conflict (const std::vector<State>& merged, const std::array<int, 3>& group_of, int& a, int& b);
     bool search_independent (std::vector<State>& merged, bool joint);   // ID (or one joint search)
-    bool search_prioritized (std::vector<State>& merged);              // one board after the other
 
-    // Prioritised search: the step 'from' -> 'actions' of 'board' against the boards already planned
-    bool is_valid_against_obstacles (const State& from, int board, int action);
     void make_path (const std::vector<State>& merged, std::vector<Asterism>& path, std::array<double, 3>& delays) const;
 
     // Positions
@@ -114,11 +101,6 @@ private:
 
     std::chrono::steady_clock::time_point deadline;
     bool timed_out = false;
-
-    bool allow_pauses = false;            // Mode::pauses
-    bool prioritized = false;             // Mode::prioritized
-    std::vector<State> obstacles;         // prioritised: merged plan of the boards already planned, per step
-    std::array<bool, 3> planned {};       // prioritised: boards in 'obstacles'
 
     std::unordered_map<std::uint64_t, float> pair_cache;
     std::unordered_map<std::uint64_t, float> fov_cache;

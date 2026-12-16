@@ -18,14 +18,12 @@
 //   3. A* without pauses + Independence Detection on the lattice (waypoints passed at the same time)
 //   4. smoothing: straight shortcuts, kept only if the motion IN TIME stays safe and is not slower
 //   5. timing: the fastest safe candidate (smoothed, raw A*, direct) with the search of the start delays
-//   6. backups, only if nothing is safe: the prioritised space-time planner (one board after the other, with the
-//      rule), then the geometry of the A* with pauses (executed without pauses); smoothing and timing as above
-//   7. the next assignment
+//   6. the next assignment
 // If nothing is safe with the motion rule the move is UNSOLVED and is never executed in another way.
 class Motion_planner {
 public:
-    // 'normal' is the pipeline above; the others use only one geometry (no direct motion, no backups): tests
-    enum class Strategy { normal, only_no_pauses, only_pauses, only_prioritized };
+    // 'normal' is the pipeline above; 'only_a_star' skips the direct motion (tests)
+    enum class Strategy { normal, only_a_star };
 
     Motion_planner () = default;
 
@@ -37,13 +35,12 @@ public:
 
     double last_planning_time = 0.; // ms
     bool last_used_a_star = false;
-    bool last_used_backup = false;
     Strategy strategy = Strategy::normal;
 
 private:
     Trajectory plan_aligned (const Asterism& start, const Asterism& goal, bool& solved);
-    void add_lattice_candidates (const Asterism& start, const Asterism& goal, const Safety& safety, A_star::Mode mode,
-                                 double time_limit, const std::string& name, std::vector<Trajectory>& candidates);
+    void add_lattice_candidates (const Asterism& start, const Asterism& goal, const Safety& safety,
+                                 std::vector<Trajectory>& candidates);
     std::vector<Asterism> smooth (const std::vector<Asterism>& path, const std::array<double, 3>& delays, const Safety& safety);
     double elapsed () const;   // ms since the start of the move
     double time_left () const; // ms left for the timing of a candidate

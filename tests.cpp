@@ -274,10 +274,10 @@ int main () {
     }
 
     // --------------------------------------------------------------------------------------------------
-    group("7. strategies, each one alone, on the moves that need a search");
-    for (auto strategy : { Motion_planner::Strategy::only_no_pauses, Motion_planner::Strategy::only_pauses, Motion_planner::Strategy::only_prioritized }) {
+    group("7. the A* alone (no direct motion) on the moves that need a search");
+    {
         Motion_planner planner;
-        planner.strategy = strategy;
+        planner.strategy = Motion_planner::Strategy::only_a_star;
         int tried = 0, solved = 0;
         for (std::size_t i = 3; i + 1 < hard.size() && tried < 150; i += 11) {
             Asterism s = hard[i], d = hard[i + 1];
@@ -286,11 +286,10 @@ int main () {
             tried++;
             if ( !t.verified ) continue;
             solved++;
-            check_trajectory(t, "strategy " + std::to_string(static_cast<int>(strategy)) + " move " + std::to_string(i));
+            check_trajectory(t, "A* alone, move " + std::to_string(i));
         }
-        const char* names[] = {"", "no pauses", "pauses (backup 2)", "prioritised (backup 1)"};
-        std::printf("   %-24s %d / %d solved\n", names[static_cast<int>(strategy)], solved, tried);
-        check(solved >= tried * 9 / 10, std::string(names[static_cast<int>(strategy)]) + " solves at least 90% alone");
+        std::printf("   A* alone                 %d / %d solved\n", solved, tried);
+        check(solved >= tried * 9 / 10, "the A* solves at least 90% alone");
     }
 
     // --------------------------------------------------------------------------------------------------

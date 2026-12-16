@@ -18,7 +18,6 @@ Trajectory Motion_planner::plan (Asterism& start, Asterism& destination) {
 Trajectory Motion_planner::plan_from (const Asterism& aligned_start, Asterism& destination) {
     move_start = std::chrono::steady_clock::now();
     last_used_a_star = false;
-    last_used_backup = false;
 
     board_set.teleport(aligned_start);
     const std::vector<Asterism> alignments = board_set.list_alignments(destination);
@@ -57,31 +56,8 @@ Trajectory Motion_planner::plan_aligned (const Asterism& start, const Asterism& 
         }
     }
 
-    // 3-5. lattice geometries: the A* without pauses; if nothing is safe, the backup strategies
-    struct Geometry { A_star::Mode mode; Strategy forced; const char* name; };
-    const Geometry geometries[] = {
-        { A_star::Mode::no_pauses,   Strategy::only_no_pauses,   "A*" },
-        { A_star::Mode::prioritized, Strategy::only_prioritized, "backup 1: prioritised space-time planner" },
-        { A_star::Mode::pauses,      Strategy::only_pauses,      "backup 2: A* with pauses (executed without pauses)" },
-    };
-    for (const auto& geometry : geometries) {
-        if ( strategy != Strategy::normal && strategy != geometry.forced )
-            continue;
-        const bool backup = geometry.mode != A_star::Mode::no_pauses;
-        if ( backup && strategy == Strategy::normal && !candidates.empty() )
-            break; // the backups are used only when nothing else is safe
-
-        // time guard: the backups use what is left of the time of the move
-        double time_limit = SEARCH_TIME_LIMIT;
-        if ( backup && strategy == Strategy::normal ) {
-            time_limit = MOVE_TIME_LIMIT - 20. - elapsed();
-            if ( time_limit < 5. )
-                break;
-        }
-        add_lattice_candidates(start, goal, safety, geometry.mode, time_limit, geometry.name, candidates);
-        if ( backup && !candidates.empty() )
-            last_used_backup = true;
-    }
+    // 3-5. the A* without pauses on the lattice, its smoothing and their timing
+    add_lattice_candidates(start, goal, safety, candidates);
 
     solved = !candidates.empty();
     if ( !solved )
@@ -89,26 +65,26 @@ Trajectory Motion_planner::plan_aligned (const Asterism& start, const Asterism& 
     return *std::ranges::min_element(candidates, {}, [](const Trajectory& t) { return t.duration(); });
 }
 
-void Motion_planner::add_lattice_candidates (const Asterism& start, const Asterism& goal, const Safety& safety, A_star::Mode mode,
-                                             double time_limit, const std::string& name, std::vector<Trajectory>& candidates) {
+void Motion_planner::add_lattice_candidates (const Asterism& start, const Asterism& goal, const Safety& safety,
+                                             std::vector<Trajectory>& candidates) {
     std::vector<Asterism> path;
     std::array<double, 3> delays {};
-    if ( !astar.search(start, goal, safety, path, delays, mode, time_limit) )
+    if ( !astar.search(start, goal, safety, path, delays) )
         return;
     last_used_a_star = true;
 
-    // timing of the raw lattice path, the delays of the search first (exact for the A* without pauses)
+    // timing of the raw lattice path, the delays of the search first (exact)
     Trajectory raw (path);
     const bool raw_ok = raw.find_delays(safety, {delays}, time_left());
     if ( raw_ok ) {
-        raw.note = name;
+        raw.note = "A*";
         candidates.push_back(raw);
     }
     // smoothing with the delays that work for the raw path, then timing of the smoothed path
     const std::array<double, 3> base = raw_ok ? raw.get_delays() : delays;
     Trajectory smoothed ( smooth(path, base, safety) );
     if ( smoothed.find_delays(safety, {base, delays}, time_left()) ) {
-        smoothed.note = name + " + smoothing";
+        smoothed.note = "A* + smoothing";
         candidates.push_back(smoothed);
     }
 }
@@ -142,6 +118,6 @@ double Motion_planner::elapsed () const {
 }
 
 double Motion_planner::time_left () const {
-    // the forced strategies (tests) have no time guard on the timing
+    // 'only_a_star' (tests) has no time guard on the timing
     return strategy == Strategy::normal ? std::max(5., MOVE_TIME_LIMIT - 10. - elapsed()) : 1e9;
 }

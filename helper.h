@@ -162,7 +162,7 @@ constexpr double CORNER_MAX_TURN = 170.; // degrees
 constexpr double SEARCH_GRID_SIZE = 30.; // mm, one lattice step = 7.5 s at 4 mm/s
 constexpr double HEURISTIC_WEIGHT = 1.5;
 constexpr double MOVE_TIME_LIMIT = 300.; // ms for the whole planning of one move
-constexpr double SEARCH_TIME_LIMIT = 170.; // ms for the A* without pauses (the rest: smoothing, timing, backups)
+constexpr double SEARCH_TIME_LIMIT = 170.; // ms for the A* without pauses (the rest: smoothing and timing)
 constexpr int LATTICE_LIMIT = 100; // cells from the start, per axis
 
 // Start delays searched by the timing (Trajectory::find_delays)

@@ -14,12 +14,12 @@
 // Usage
 //   Pathfinder                          the Cedric dataset, move after move, in the animation (as the original)
 //   Pathfinder show FILE [INDEX]        the moves of a CSV dataset from INDEX on, in the animation
-//   Pathfinder bench FILE [--sequence] [--random N [--seed S]] [--strategy no_pauses|pauses|prioritized] [--csv OUT]
+//   Pathfinder bench FILE [--sequence] [--random N [--seed S]] [--only-a-star] [--csv OUT]
 //                                      every consecutive pair of the dataset, without animation: solved moves,
 //                                      durations, planning times, independent simulation (collisions, distances)
 //                                      --sequence: every move starts where the previous one arrived
 //                                      --random N: N random pairs of asterisms of the dataset instead
-//                                      --strategy: only that geometry (no direct motion, no backups), to test it
+//                                      --only-a-star: no direct motion, only the A* (to test it)
 
 namespace {
 
@@ -69,11 +69,11 @@ int bench (const std::vector<Asterism>& input, bool sequence, int random_pairs, 
     std::ofstream csv;
     if ( !csv_name.empty() ) {
         csv.open(csv_name);
-        csv << "move,solved,a_star,backup,cut_corners,duration_s,delay_max_s,planning_ms,min_distance_mm,collision,arrival_error_mm,speed_rule,note\n";
+        csv << "move,solved,a_star,cut_corners,duration_s,delay_max_s,planning_ms,min_distance_mm,collision,arrival_error_mm,speed_rule,note\n";
     }
 
     int below_guarantee = 0;
-    int with_backup = 0, cut_corners = 0;
+    int cut_corners = 0;
     int moves = 0, solved = 0, with_a_star = 0, with_delays = 0, collisions = 0, rule_broken = 0, not_reached = 0;
     double total_duration = 0., worst_distance = 1e300;
     std::vector<double> times;
@@ -93,7 +93,6 @@ int bench (const std::vector<Asterism>& input, bool sequence, int random_pairs, 
         moves++;
         times.push_back(planner.last_planning_time);
         if ( planner.last_used_a_star ) with_a_star++;
-        if ( planner.last_used_backup ) with_backup++;
 
         double max_delay = 0.;
         if ( trajectory.verified ) {
@@ -118,7 +117,7 @@ int bench (const std::vector<Asterism>& input, bool sequence, int random_pairs, 
             have_current = false; // the boards stay where they are: the next move starts again from the dataset
         }
         if ( csv.is_open() )
-            csv << i << ',' << trajectory.verified << ',' << planner.last_used_a_star << ',' << planner.last_used_backup << ',' << trajectory.get_cut_corners() << ',' << trajectory.duration() << ','
+            csv << i << ',' << trajectory.verified << ',' << planner.last_used_a_star << ',' << trajectory.get_cut_corners() << ',' << trajectory.duration() << ','
                 << max_delay << ',' << planner.last_planning_time << ',' << (trajectory.verified ? simulation.min_distance : 0.) << ','
                 << (trajectory.verified && simulation.collision_detected) << ',' << (trajectory.verified ? simulation.distance_from_destination : 0.) << ','
                 << (trajectory.verified && simulation.speed_rule_respected) << ",\"" << trajectory.note << "\"\n";
@@ -131,7 +130,6 @@ int bench (const std::vector<Asterism>& input, bool sequence, int random_pairs, 
     std::printf("moves                   %d\n", moves);
     std::printf("solved                  %d   (unsolved %d)\n", solved, moves - solved);
     std::printf("A* used                 %d\n", with_a_star);
-    std::printf("backup strategies used  %d\n", with_backup);
     std::printf("with start delays       %d\n", with_delays);
     std::printf("corners cut             %d\n", cut_corners);
     std::printf("mean duration           %.2f s\n", solved ? total_duration / solved : 0.);
@@ -170,17 +168,11 @@ int main (int argc, char** argv) {
             else if ( a == "--csv" && !next.empty() ) { csv = next; i++; }
             else if ( a == "--random" && !next.empty() ) { random_pairs = std::stoi(next); i++; }
             else if ( a == "--seed" && !next.empty() ) { seed = static_cast<unsigned>(std::stoul(next)); i++; }
-            else if ( a == "--strategy" && !next.empty() ) {
-                i++;
-                if ( next == "no_pauses" ) strategy = Motion_planner::Strategy::only_no_pauses;
-                else if ( next == "pauses" ) strategy = Motion_planner::Strategy::only_pauses;
-                else if ( next == "prioritized" ) strategy = Motion_planner::Strategy::only_prioritized;
-                else { std::cerr << "unknown strategy " << next << "\n"; return 1; }
-            }
+            else if ( a == "--only-a-star" ) strategy = Motion_planner::Strategy::only_a_star;
         }
         return bench(dataset, sequence, random_pairs, seed, strategy, csv);
     }
 
-    std::cerr << "usage: Pathfinder | Pathfinder show FILE [INDEX] | Pathfinder bench FILE [--sequence] [--random N] [--seed S] [--strategy no_pauses|pauses|prioritized] [--csv OUT]\n";
+    std::cerr << "usage: Pathfinder | Pathfinder show FILE [INDEX] | Pathfinder bench FILE [--sequence] [--random N] [--seed S] [--only-a-star] [--csv OUT]\n";
     return 1;
 }

@@ -15,53 +15,54 @@ trajectory in time: where each board is, how fast it moves, and when it starts.
 
 ## Contents
 
-1. [The problem](#the-problem)
-2. [The motion rule](#the-motion-rule)
-3. [How the search works](#how-the-search-works)
-4. [What it returns](#what-it-returns)
-5. [The code](#the-code)
-6. [Build and run](#build-and-run)
-7. [Tests and results](#tests-and-results)
-8. [Parameters](#parameters)
+- [Contents](#contents)
+- [The problem](#the-problem)
+- [The motion rule](#the-motion-rule)
+- [How the search works](#how-the-search-works)
+  - [1. Assignment](#1-assignment)
+  - [2. Direct motion](#2-direct-motion)
+  - [3. A\* search](#3-a-search)
+  - [4. Smoothing](#4-smoothing)
+  - [5. Check in time and delays (`Trajectory`)](#5-check-in-time-and-delays-trajectory)
+- [What it returns](#what-it-returns)
+- [The code](#the-code)
+- [Build and run](#build-and-run)
+- [Tests and results](#tests-and-results)
+- [Parameters](#parameters)
 
 ---
 
 ## The problem
 
 - Every board has a **profile** (the CAD polygon, `CAD_coordinates.h`) and a **range**: the quadrilateral where it
-  can bring its star. The range and the motion axes of each board are rotated by 120° with respect to the others.
-- For every move the three start stars and the three destination stars are known, but not which board goes to
+  can reach its star. The range and the motion axes of each board are rotated by 120° with respect to the others.
+- For every move the 3 start stars and the 3 destination stars are known, but not which board goes to
   which star: the first job is to **assign** them (`Board_set::list_alignments`).
-- Two profiles must stay **at least 20 mm** apart (a 10 mm buffer per profile). This is the true distance between
-  the polygons, so it holds at the corners too.
-- If the stars themselves put two boards closer than 20 mm, the threshold of that pair drops to the distance
+- Two profiles must stay **at least 20 mm** apart (a 10 mm buffer per profile).
+- If the stars configuration puts two boards closer than 20 mm, the threshold of that pair drops to the distance
   available: otherwise that move could neither start nor end.
 - Optionally the boards must not cover the field of view (`FOV_OPTIONS` in `helper.h`).
 - Planning one move must take less than **0.3 s**.
 
 ## The motion rule
 
-Every board follows its own polyline with a **constant speed modulus, 4 mm/s, the same for all**:
+Every board follows its own polyline with a **constant speed modulus, the same for all**:
 
-- it accelerates once at the start (trapezoidal ramp, 2 mm/s²), cruises at 4 mm/s along the whole path and
+- it accelerates once at the start (trapezoidal ramp), cruises at constant velocity along the whole path and
   decelerates once at the arrival;
-- corners are rounded with **clothoid - arc - clothoid** curves: the direction turns continuously and the modulus
-  stays 4 mm/s (centripetal acceleration ≤ 2 mm/s², jerk ≤ 2 mm/s³);
+- corners are rounded with **clothoid - arc - clothoid** curves;
 - the only freedom is a **delayed start**. No stops on the way, no slower boards;
-- every board arrives **exactly** on its star.
 
 If a move cannot be done this way it is **unsolved** and is not executed.
 
 <p align="center">
   <img src="docs/direct_motion.gif" alt="Direct motion" width="480"><br>
-  <em>Direct motion (Cedric extended, move 689 → 690): one straight line per board, no delay. Below: the timeline
-  and the speed modulus, one ramp, the 4 mm/s cruise, one ramp.</em>
 </p>
 
 ## How the search works
 
 A move is planned by `Motion_planner::plan`. The idea in one line:
-**synchronised A\* → smoothing → check in time and delays → another geometry, or unsolved move.**
+**direct motion → synchronised A\* → smoothing → check in time and delays, or unsolved move.**
 
 ```
  assignment ──► direct motion ──safe without delays?──► done
@@ -73,16 +74,12 @@ A move is planned by `Motion_planner::plan`. The idea in one line:
       │               ▼
       │        start delays (find_delays) ──► the fastest safe candidate wins
       │               │ none is safe
-      │               ▼
-      │        backup 1: space-time, one board at a time
-      │        backup 2: geometry of the A* with pauses
-      │               │ nothing
       └──────── next assignment ──► ... ──► unsolved move
 ```
 
 ### 1. Assignment
 
-`Board_set::list_alignments` tries the 6 board → star permutations and keeps the valid ones: stars in range, real
+`Board_set::list_alignments` tries the 6 **board → star** permutations and keeps the valid ones: stars in range, real
 profiles not touching at the arrival, field of view clear if required. It sorts them by **longest travel** (the one
 that sets the duration of the move), then by the sum of the travels. The best one is tried first; if the move
 fails, the others follow.
@@ -93,7 +90,7 @@ One straight line per board, from the start to the star. If it is safe **without
 search can do better. If it is safe with some delays it stays among the candidates. On the Cedric dataset 328 of
 333 moves are solved here, in less than 0.1 ms.
 
-### 3. A\* without pauses (`A_star`)
+### 3. A\* search
 
 - **One lattice per board.** Every board has its own 30 mm square lattice, aligned with its two motion axes, with
   the origin at its start: the start is always an exact node.
@@ -131,18 +128,6 @@ is kept only if the **real motion in time** (`Trajectory::is_valid`) stays safe 
 
 Among the direct motion, the A\* path and the smoothed path, the **fastest** safe candidate wins.
 
-### 6. Backup strategies
-
-Only if no candidate is safe, in the time left for the move:
-
-- **backup 1, space-time** (`A_star::Mode::prioritized`): the boards are planned one after the other (all orders
-  are tried), each one with the motion rule and with the boards already planned as **moving obstacles**. It finds
-  the solutions where a board waits for another one to pass;
-- **backup 2, geometry with pauses** (`A_star::Mode::pauses`): the old A\*, where a board may stop at a node. Only
-  its geometry is used, executed anyway without pauses and checked in time.
-
-They are rarely needed (9 moves out of 30,719 in the benchmarks), but without them those moves would be unsolved.
-
 ## What it returns
 
 `Motion_planner::plan(start, destination)` returns a `Trajectory` object:
@@ -170,7 +155,7 @@ The motion in time is not a stored table: sample `position(t)` and `speed(t)` at
 | `Board_set` | the three boards: collisions, field of view, assignments (`list_alignments`), thresholds of the move (`safety`) |
 | `Asterism` | three stars (or three board positions) |
 | `Discrete_point`, `State` | node of the lattice of one board; state of the A\* (cells, phases, directions) |
-| `A_star` | A\* without pauses with Independence Detection, and the two modes of the backups |
+| `A_star` | A\* without pauses with Independence Detection |
 | `Trajectory` | the motion in time: ramps, clothoids, check (`is_valid`) and delays (`find_delays`) |
 | `Motion_planner` | the pipeline of one move (`plan`, `plan_from`) |
 | `Simulation` | replays the trajectory in 0.1 s steps on the real profiles: collisions, minimum distance, arrival, motion rule |
@@ -190,6 +175,7 @@ cmake -S . -B build && cmake --build build -j
 ./build/Pathfinder bench data/hard_mode_r200.csv        # every move, no graphics: solved, durations, times
 ./build/Pathfinder bench data/hard_mode_r200.csv --sequence          # every move starts where the previous one arrived
 ./build/Pathfinder bench data/cedric_extended.csv --random 1000 --seed 1 --csv out.csv
+./build/Pathfinder bench data/hard_mode_r200.csv --only-a-star     # only the A*, without the direct motion
 ./build/Pathfinder_tests                                # the automatic tests (about 45 s)
 ```
 
@@ -200,24 +186,30 @@ The CSV files in `data/` hold one asterism per line, `x0,x1,x2,y0,y1,y2` in mm; 
 
 ## Tests and results
 
-`Pathfinder_tests` runs **23,589 checks in 8 groups**: geometry, instrument, motion and clothoids, check in time
-and delays, assignments, A\*, every strategy alone, full planner. For every trajectory it checks: no collision,
+`Pathfinder_tests` runs **21,215 checks in 8 groups**: geometry, instrument, motion and clothoids, check in time
+and delays, assignments, A\*, the A\* alone, full planner. For every trajectory it checks: no collision,
 motion rule respected, exact arrival, minimum distance never below the guaranteed one.
 
-Benchmarks with `Pathfinder bench`:
+Benchmarks with `Pathfinder bench` (`--sequence`: every move starts where the previous one arrived):
 
 | Dataset | Moves | Solved | Mean duration | Planning: median / max |
 |---|---|---|---|---|
 | Cedric | 333 | 333 | 64.4 s | 0.06 / 6 ms |
 | Cedric extended | 3,695 | 3,695 | 55.8 s | 0.06 / 21 ms |
+| Cedric extended, sequence | 3,695 | 3,695 | 56.0 s | 0.06 / 21 ms |
 | Extended, 10,000 random pairs | 10,000 | 10,000 | 72.4 s | 0.07 / 76 ms |
 | Hard mode r 200 mm | 1,999 | 1,999 | 50.4 s | 0.09 / 308 ms |
-| Hard mode r 200 mm, seed 2 | 1,999 | 1,998 | 50.4 s | 0.09 / 137 ms |
-| Hard mode r 230 mm, seed 3 | 1,999 | 1,999 | 57.7 s | 0.09 / 262 ms |
+| Hard mode r 200 mm, sequence | 1,999 | 1,998 | 50.6 s | 0.10 / 284 ms |
+| Hard mode r 200 mm, 5,000 random pairs | 5,000 | 4,995 | 50.4 s | 0.09 / 272 ms |
+| Hard mode r 200 mm, seed 2 | 1,999 | 1,997 | 50.4 s | 0.09 / 137 ms |
+| Hard mode r 230 mm, seed 3 | 1,999 | 1,998 | 57.7 s | 0.09 / 262 ms |
+| **Total** | **30,719** | **30,709** | | |
 
-On all the 30,718 solved trajectories of the benchmarks the independent simulator finds **0 collisions**, the motion
-rule always respected and the arrival always exact. The only unsolved move (678 → 679 of hard mode seed 2) is not
-executed.
+The numbers were measured before two backup strategies (a space-time planner and the geometry of an A\* with
+pauses) were removed from the code. The 10 unsolved moves are the 9 that only those strategies could solve, plus
+move 678 → 679 of hard mode seed 2, which no strategy solves. On all the solved trajectories the independent
+simulator finds **0 collisions**, the motion rule always respected and the arrival always exact. Unsolved moves are
+never executed.
 
 ## Parameters
 
