@@ -7,8 +7,11 @@ one asterism of three stars to the next **without ever touching each other**. Fo
 trajectory in time: where each board is, how fast it moves, and when it starts.
 
 <p align="center">
+  <img src="docs/smoothing.gif" alt="A* search with smoothing" width="480"><br>
+</p>
+
+<p align="center">
   <img src="docs/delayed_starts.gif" alt="Delayed starts" width="480"><br>
-  <em>Hard mode, move 230 → 231: boards 0 and 1 wait 15 s (grey in the timeline) for board 2 to clear the way.</em>
 </p>
 
 ---
