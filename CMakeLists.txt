@@ -6,8 +6,6 @@ set(CMAKE_CXX_STANDARD 20)
 
 set(CMAKE_BUILD_TYPE Release)
 
-find_package(CGAL REQUIRED)
-
 find_package(SFML 2.6 COMPONENTS graphics window system REQUIRED)
 
 add_executable(Pathfinder
@@ -22,7 +20,6 @@ add_executable(Pathfinder
                 main.cpp)
 
 target_link_libraries(Pathfinder
-                        CGAL::CGAL
                         sfml-graphics
                         sfml-window
                         sfml-system)

@@ -91,19 +91,8 @@ Board::Board(Board_type t): velocity(BOARDS_CRUISE_VELOCITY), type(t) {
         pom_safe_zone.push_back(CAD_coordinates::Q2);
     }
 
-    // enlarge is slow (exact arithmetic): compute it once per board type and reuse it
-    static std::array<Polygon, 3> buffered_cache;
-    static std::array<bool, 3> buffered_cached = {false, false, false};
-    const int k = static_cast<int>(t);
-    if ( !buffered_cached[k] ) {
-        buffered_cache[k] = enlarge(profile, BOARD_PROFILE_BUFFER_WIDTH);
-        buffered_cached[k] = true;
-    }
-    profile_buffered = buffered_cache[k];
-
     // Rotation is needed to align the CAD reference system with ours
     rotate(profile, M_PI / 2.);
-    rotate(profile_buffered, M_PI / 2.);
     rotate(pom_position, M_PI / 2.);
     rotate(pom_home_position, M_PI / 2.);
     rotate(pom_range, M_PI / 2.);
@@ -118,8 +107,6 @@ bool Board::teleport (double pom_position_delta_x, double pom_position_delta_y) 
         return false;
 
     for ( auto& point : profile )
-        point += displacement;
-    for ( auto& point : profile_buffered )
         point += displacement;
 
     pom_position = destination;
@@ -149,9 +136,7 @@ bool Board::step_move(const Point& pom_destination) {
 }
 
 bool Board::is_point_in_pom_range (const Point& point) const {
-    if (pom_range.bounded_side(point) == CGAL::ON_BOUNDED_SIDE || pom_range.bounded_side(point) == CGAL::ON_BOUNDARY)
-        return true;
-    return false;
+    return pom_range.contains(point);
 }
 
 bool Board::is_destination_reached (const Point& pom_destination, double tolerance) const {
@@ -164,4 +149,12 @@ bool Board::is_destination_reached (const Point& pom_destination, double toleran
 double Board::calculate_distance (const Point& pom_destination) const {
     Vector displacement (pom_destination - pom_position);
     return std::sqrt(displacement.squared_length());
+}
+
+double Board::calculate_distance (const Board& other) const {
+    return polygon_distance(profile, other.profile);
+}
+
+double Board::calculate_distance (const Polygon& area) const {
+    return polygon_distance(profile, area);
 }

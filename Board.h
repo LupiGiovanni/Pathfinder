@@ -15,8 +15,7 @@ class Board {
     friend class Animation;
 
 private:
-    Polygon profile;
-    Polygon profile_buffered;
+    Polygon profile;        // the buffer is a distance, not a second polygon (see helper.h)
 
     Point pom_position;
     Point pom_home_position;
@@ -38,6 +37,8 @@ private:
     bool is_destination_reached (const Point& pom_destination, double tolerance = DESTINATION_REACHED_TOLERANCE) const;
 
     double calculate_distance (const Point& pom_destination) const;
+    double calculate_distance (const Board& other) const;     // real distance between the two profiles
+    double calculate_distance (const Polygon& area) const;    // real distance between the profile and an area
 };
 
 

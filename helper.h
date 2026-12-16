@@ -6,19 +6,116 @@
 #define LITTLE_PROGRAM_HELPER_H
 
 
-#include <CGAL/Exact_predicates_inexact_constructions_kernel.h>
-#include <CGAL/Exact_predicates_exact_constructions_kernel.h>
-#include <CGAL/draw_polygon_set_2.h>
-#include <CGAL/Aff_transformation_2.h>
-#include <CGAL/approximated_offset_2.h>
-#include <CGAL/Boolean_set_operations_2.h>
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <limits>
+#include <vector>
 
-typedef CGAL::Exact_predicates_inexact_constructions_kernel Kernel;
-typedef Kernel::Point_2 Point;
-typedef CGAL::Vector_2<Kernel> Vector;
-typedef CGAL::Polygon_2<Kernel> Polygon;
-typedef CGAL::Circle_2<Kernel> Circle;
-typedef CGAL::Aff_transformation_2<Kernel> Transformation;
+// Geometry (replaces CGAL). Same names and accessors used by the rest of the code: p.x(), p.y(), polygon.push_back(...)
+
+class Point {
+public:
+    Point () : x_(0.), y_(0.) {}
+    Point (double x, double y) : x_(x), y_(y) {}
+
+    double x () const { return x_; }
+    double y () const { return y_; }
+
+    Point operator+ (const Point& other) const { return {x_ + other.x_, y_ + other.y_}; }
+    Point operator- (const Point& other) const { return {x_ - other.x_, y_ - other.y_}; }
+    Point operator* (double s) const { return {x_ * s, y_ * s}; }
+    Point operator/ (double s) const { return {x_ / s, y_ / s}; }
+    Point& operator+= (const Point& other) { x_ += other.x_; y_ += other.y_; return *this; }
+    bool operator== (const Point& other) const { return x_ == other.x_ && y_ == other.y_; }
+
+    double squared_length () const { return x_ * x_ + y_ * y_; }
+
+private:
+    double x_;
+    double y_;
+};
+
+typedef Point Vector; // a displacement is stored as a Point
+
+class Polygon {
+public:
+    void push_back (const Point& p) { vertices.push_back(p); }
+    std::size_t size () const { return vertices.size(); }
+    const Point& operator[] (std::size_t i) const { return vertices[i]; }
+    const Point& next (std::size_t i) const { return vertices[(i + 1) % vertices.size()]; }
+    auto begin () { return vertices.begin(); }
+    auto end () { return vertices.end(); }
+    auto begin () const { return vertices.begin(); }
+    auto end () const { return vertices.end(); }
+
+    bool contains (const Point& p) const;
+
+private:
+    std::vector<Point> vertices;
+};
+
+struct Circle {
+    Point center;
+    double radius = 0.;
+};
+
+inline double dot (const Vector& a, const Vector& b) { return a.x() * b.x() + a.y() * b.y(); }
+inline double cross (const Vector& a, const Vector& b) { return a.x() * b.y() - a.y() * b.x(); }
+inline double distance (const Point& a, const Point& b) { return std::sqrt( (a - b).squared_length() ); }
+
+// Distance between point p and segment [a, b]
+inline double point_segment_distance (const Point& p, const Point& a, const Point& b) {
+    const Vector ab = b - a;
+    const double length_squared = ab.squared_length();
+    double t = length_squared > 0. ? dot(p - a, ab) / length_squared : 0.;
+    t = std::clamp(t, 0., 1.);
+    return distance(p, a + ab * t);
+}
+
+// Distance between segments [a, b] and [c, d] (0 if they cross)
+inline double segment_distance (const Point& a, const Point& b, const Point& c, const Point& d) {
+    const double d1 = cross(b - a, c - a), d2 = cross(b - a, d - a);
+    const double d3 = cross(d - c, a - c), d4 = cross(d - c, b - c);
+    if ( ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0)) )
+        return 0.;
+    return std::min({ point_segment_distance(a, c, d), point_segment_distance(b, c, d),
+                      point_segment_distance(c, a, b), point_segment_distance(d, a, b) });
+}
+
+// Point inside the polygon or on its border (crossing number, 1e-6 mm tolerance on the border)
+inline bool Polygon::contains (const Point& p) const {
+    bool inside = false;
+    const std::size_t n = vertices.size();
+    for (std::size_t i = 0, j = n - 1; i < n; j = i++) {
+        const Point& a = vertices[i];
+        const Point& b = vertices[j];
+        if ( point_segment_distance(p, a, b) < 1e-6 )
+            return true;
+        if ( (a.y() > p.y()) != (b.y() > p.y()) ) {
+            const double x = (b.x() - a.x()) * (p.y() - a.y()) / (b.y() - a.y()) + a.x();
+            if (p.x() < x)
+                inside = !inside;
+        }
+    }
+    return inside;
+}
+
+// Real distance between two polygons (0 if they touch, overlap or one contains the other).
+// It replaces the buffered polygons: two profiles enlarged by a buffer b touch exactly when
+// their distance is <= 2b, so the buffer becomes a distance threshold (exact also at the corners).
+inline double polygon_distance (const Polygon& a, const Polygon& b) {
+    double best = std::numeric_limits<double>::infinity();
+    for (std::size_t i = 0; i < a.size(); i++)
+        for (std::size_t j = 0; j < b.size(); j++) {
+            best = std::min(best, segment_distance(a[i], a.next(i), b[j], b.next(j)));
+            if (best <= 0.)
+                return 0.;
+        }
+    if ( b.contains(a[0]) || a.contains(b[0]) )
+        return 0.;
+    return best;
+}
 
 enum class Fov_options {none, fov_small_excluded, fov_large_excluded};
 constexpr auto FOV_OPTIONS = Fov_options::none;
@@ -64,57 +161,15 @@ constexpr long ROTATION_VALUES[3][2] =
 };
 
 // Helper functions
-inline void rotate (Polygon& polygon, double angle_radians) {
-    Transformation rotation (CGAL::ROTATION, std::sin(angle_radians), std::cos(angle_radians));
-    for (auto& vertex : polygon)
-        vertex = rotation.transform(vertex);
-}
-
+// Rotation counter-clockwise around the origin
 inline void rotate (Point& point, double angle_radians) {
-    Transformation rotation (CGAL::ROTATION, std::sin(angle_radians), std::cos(angle_radians));
-    point = rotation.transform(point);
+    const double c = std::cos(angle_radians), s = std::sin(angle_radians);
+    point = Point(c * point.x() - s * point.y(), s * point.x() + c * point.y());
 }
 
-// The offset is computed with an exact kernel: approximated_offset_2 builds circular arcs
-// whose end points must lie exactly on the circle, which double arithmetic cannot guarantee.
-inline Polygon enlarge (const Polygon& polygon, double offset) {
-    typedef CGAL::Exact_predicates_exact_constructions_kernel Exact_kernel;
-
-    CGAL::Polygon_2<Exact_kernel> p;
-    for (const auto& vertex : polygon)
-        p.push_back(Exact_kernel::Point_2(vertex.x(), vertex.y()));
-    if (p.is_clockwise_oriented())
-        p.reverse_orientation();
-
-    const double eps = 0.1;
-    auto offset_poly_with_holes = CGAL::approximated_offset_2(p, offset, eps);
-
-    Polygon enlarged_poly;
-    auto outer = offset_poly_with_holes.outer_boundary();
-
-    for (auto c = outer.curves_begin(); c != outer.curves_end(); ++c) {
-        auto pt = c->source();
-        enlarged_poly.push_back(Point(CGAL::to_double(pt.x()), CGAL::to_double(pt.y())));
-    }
-
-    return enlarged_poly;
-}
-
-// True if the two polygons touch or overlap. Uses only predicates (no constructions),
-// which are exact with the Epick kernel.
-inline bool polygons_intersect (const Polygon& a, const Polygon& b) {
-    for (auto ea = a.edges_begin(); ea != a.edges_end(); ++ea)
-        for (auto eb = b.edges_begin(); eb != b.edges_end(); ++eb)
-            if ( CGAL::do_intersect(*ea, *eb) )
-                return true;
-
-    // No edge crossing: either disjoint or one polygon is inside the other
-    if ( a.bounded_side(b.vertex(0)) != CGAL::ON_UNBOUNDED_SIDE )
-        return true;
-    if ( b.bounded_side(a.vertex(0)) != CGAL::ON_UNBOUNDED_SIDE )
-        return true;
-
-    return false;
+inline void rotate (Polygon& polygon, double angle_radians) {
+    for (auto& vertex : polygon)
+        rotate(vertex, angle_radians);
 }
 
 inline long convert (double continuous_coordinate) {

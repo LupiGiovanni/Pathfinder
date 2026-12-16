@@ -16,78 +16,44 @@ Board_set::Board_set () : boards{ Board(Board_type::board_0), Board(Board_type::
     fov_small.push_back(CAD_coordinates::T1);
     fov_small.push_back(CAD_coordinates::U1);
 
-    constexpr double technical_field_radius_squared = TECHNICAL_FIELD_RADIUS * TECHNICAL_FIELD_RADIUS;
-    technical_field = Circle (Point(0., 0.), technical_field_radius_squared);
+    technical_field.center = Point(0., 0.);
+    technical_field.radius = TECHNICAL_FIELD_RADIUS;
 
     // Note that we do not need to rotate fov_small, fov_large and technical field because they are already aligned
     // with our reference system
 }
 
+// buffer_active: the profiles must stay more than 2 * buffer apart (the buffered profiles must not touch);
+// otherwise the real profiles must not touch.
 bool Board_set::detect_collision (bool buffer_active) const {
-    if ( buffer_active ) {
-
-        if ( polygons_intersect(boards[0].profile_buffered, boards[1].profile_buffered) ||
-             polygons_intersect(boards[1].profile_buffered, boards[2].profile_buffered) ||
-             polygons_intersect(boards[0].profile_buffered, boards[2].profile_buffered) )
-            return true;
-
-    } else {
-
-        if ( polygons_intersect(boards[0].profile, boards[1].profile) ||
-             polygons_intersect(boards[1].profile, boards[2].profile) ||
-             polygons_intersect(boards[0].profile, boards[2].profile) )
-            return true;
-
-    }
-
-    return false;
+    return detect_collision(buffer_active, {true, true, true});
 }
 
 bool Board_set::detect_collision (bool buffer_active, const std::array<bool, 3>& active_boards) const {
-    auto pair_intersects = [&] (int i, int j) {
+    const double threshold = buffer_active ? 2. * BOARD_PROFILE_BUFFER_WIDTH : 0.;
+
+    auto pair_collides = [&] (int i, int j) {
         if ( ! active_boards[i] || ! active_boards[j] )
             return false;
-        if ( buffer_active )
-            return polygons_intersect(boards[i].profile_buffered, boards[j].profile_buffered);
-        return polygons_intersect(boards[i].profile, boards[j].profile);
+        return boards[i].calculate_distance(boards[j]) <= threshold;
     };
 
-    return pair_intersects(0, 1) || pair_intersects(1, 2) || pair_intersects(0, 2);
+    return pair_collides(0, 1) || pair_collides(1, 2) || pair_collides(0, 2);
 }
 
 bool Board_set::detect_vignette_fov_small (bool buffer_active) const {
-    if ( buffer_active ) {
-
-        for (const auto& board : boards)
-            if (polygons_intersect(board.profile_buffered, fov_small))
-                return true;
-
-    } else {
-
-        for (const auto& board : boards)
-            if (polygons_intersect(board.profile, fov_small))
-                return true;
-
-    }
-
+    const double threshold = buffer_active ? BOARD_PROFILE_BUFFER_WIDTH : 0.;
+    for (const auto& board : boards)
+        if ( board.calculate_distance(fov_small) <= threshold )
+            return true;
     return false;
 }
 
 bool Board_set::detect_vignette_fov_large (bool buffer_active) const {
-    if (buffer_active) {
-
-        for (const auto& board : boards)
-            if (polygons_intersect(board.profile_buffered, fov_large))
-                return true;
-
-    } else {
-
-        for (const auto& board : boards)
-            if (polygons_intersect(board.profile, fov_large))
-                return true;
-
-    }
-
+    const double threshold = buffer_active ? BOARD_PROFILE_BUFFER_WIDTH : 0.;
+    for (const auto& board : boards)
+        if ( board.calculate_distance(fov_large) <= threshold )
+            return true;
     return false;
 }
 
