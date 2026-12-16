@@ -2,8 +2,8 @@
 // Created by gionimbus on 7/13/26.
 //
 
-#ifndef LITTLE_PROGRAM_ASTERISM_H
-#define LITTLE_PROGRAM_ASTERISM_H
+#ifndef PATHFINDER_ASTERISM_H
+#define PATHFINDER_ASTERISM_H
 
 #include <array>
 #include "helper.h"
@@ -15,8 +15,10 @@ struct Asterism {
     bool is_valid () const;
     void print (bool error_stream = false) const;
 
+    bool operator== (const Asterism& other) const { return p == other.p; }
+
     std::array<Point, 3> p;
 };
 
 
-#endif //LITTLE_PROGRAM_ASTERISM_H
+#endif //PATHFINDER_ASTERISM_H

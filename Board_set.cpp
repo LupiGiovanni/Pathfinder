@@ -24,26 +24,20 @@ Board_set::Board_set () : boards{ Board(Board_type::board_0), Board(Board_type::
     // with our reference system
 }
 
-// buffer_active: the profiles must stay more than 2 * buffer apart (the buffered profiles must not touch);
-// otherwise the real profiles must not touch.
+// buffer_active: the profiles must stay at least 2 * buffer apart (= the original buffered polygons must not
+// touch, but measured exactly); otherwise the real profiles must not touch.
 bool Board_set::detect_collision (bool buffer_active) const {
     return detect_collision(buffer_active, {true, true, true});
 }
 
 bool Board_set::detect_collision (bool buffer_active, const std::array<bool, 3>& active_boards) const {
     const double threshold = buffer_active ? 2. * BOARD_PROFILE_BUFFER_WIDTH : 0.;
-
-    auto pair_collides = [&] (int i, int j) {
-        if ( ! active_boards[i] || ! active_boards[j] )
-            return false;
-        return boards[i].calculate_distance(boards[j]) <= threshold;
-    };
-
-    return pair_collides(0, 1) || pair_collides(1, 2) || pair_collides(0, 2);
-}
-
-double Board_set::calculate_pair_distance (int i, int j) const {
-    return boards[i].calculate_distance(boards[j]);
+    for (const auto& pair : PAIRS) {
+        const int i = pair[0], j = pair[1];
+        if ( active_boards[i] && active_boards[j] && calculate_pair_distance(i, j) <= threshold )
+            return true;
+    }
+    return false;
 }
 
 bool Board_set::detect_vignette_fov_small (bool buffer_active) const {
@@ -60,6 +54,44 @@ bool Board_set::detect_vignette_fov_large (bool buffer_active) const {
         if ( board.calculate_distance(fov_large) <= threshold )
             return true;
     return false;
+}
+
+double Board_set::calculate_pair_distance (int i, int j) const {
+    return boards[i].calculate_distance(boards[j]);
+}
+
+double Board_set::calculate_fov_distance (int i) const {
+    if constexpr ( FOV_OPTIONS == Fov_options::fov_small_excluded )
+        return boards[i].calculate_distance(fov_small);
+    if constexpr ( FOV_OPTIONS == Fov_options::fov_large_excluded )
+        return boards[i].calculate_distance(fov_large);
+    return std::numeric_limits<double>::infinity();
+}
+
+Safety Board_set::safety (const Asterism& aligned_start, const Asterism& aligned_destination) {
+    Safety s {};
+    s.spacing = SEARCH_GRID_SIZE / 2.;
+
+    std::array<double, 3> start_pair {}, start_fov {};
+    teleport(aligned_start);
+    for (int p = 0; p < 3; p++) start_pair[p] = calculate_pair_distance(PAIRS[p][0], PAIRS[p][1]);
+    for (int i = 0; i < 3; i++) start_fov[i] = calculate_fov_distance(i);
+
+    teleport(aligned_destination);
+    for (int p = 0; p < 3; p++) {
+        const double end = calculate_pair_distance(PAIRS[p][0], PAIRS[p][1]);
+        s.pair[p] = std::min({ 2. * BOARD_PROFILE_BUFFER_WIDTH, 0.999 * start_pair[p], 0.999 * end });
+        // guarantee = threshold - spacing: 5 mm, or half of a lowered threshold
+        const double clearance = std::min(MIN_CLEARANCE, s.pair[p] / 2.);
+        s.spacing = std::min(s.spacing, s.pair[p] - clearance);
+    }
+    for (int i = 0; i < 3; i++) {
+        const double end = calculate_fov_distance(i);
+        s.fov[i] = -1.;
+        if ( FOV_OPTIONS != Fov_options::none && start_fov[i] > 0. && end > 0. ) // a FoV covered at start or goal cannot be avoided
+            s.fov[i] = std::min({ BOARD_PROFILE_BUFFER_WIDTH, 0.999 * start_fov[i], 0.999 * end });
+    }
+    return s;
 }
 
 std::vector<Asterism> Board_set::list_alignments (const Asterism& destination) const {
@@ -84,24 +116,23 @@ std::vector<Asterism> Board_set::list_alignments (const Asterism& destination) c
         if ( FOV_OPTIONS == Fov_options::fov_large_excluded && temporary.detect_vignette_fov_large(false) )
             continue;
 
-        Option option { aligned, 0., 0. };
+        Option o { aligned, 0., 0. };
         for (int i = 0; i < 3; i++) {
             const double d = boards[i].calculate_distance( aligned.p[i] );
-            option.longest = std::max(option.longest, d);
-            option.total += d;
+            o.longest = std::max(o.longest, d);
+            o.total += d;
         }
-        options.push_back(option);
+        options.push_back(o);
     }
 
     std::ranges::sort(options, [](const Option& a, const Option& b) {
-        if ( std::abs(a.longest - b.longest) > 1e-9 )
-            return a.longest < b.longest;
+        if ( std::abs(a.longest - b.longest) > 1e-9 ) return a.longest < b.longest;
         return a.total < b.total;
     });
 
     std::vector<Asterism> result;
-    for (const auto& option : options)
-        result.push_back(option.aligned);
+    for (const auto& o : options)
+        result.push_back(o.aligned);
     return result;
 }
 
@@ -114,10 +145,10 @@ bool Board_set::align (Asterism& destination) {
 }
 
 bool Board_set::align (Asterism& start, Asterism& destination) {
-    // The start is aligned from home with the minimum total travel, as before (see TODO, question 2)
+    // The start is aligned from home, as in the original (minimum total travel from home)
     Board_set temporary;
     temporary.teleport_home();
-    const std::vector<Asterism> start_alignments = temporary.list_alignments(start);
+    std::vector<Asterism> start_alignments = temporary.list_alignments(start);
     if ( start_alignments.empty() )
         return false;
     start = *std::ranges::min_element(start_alignments, [&](const Asterism& a, const Asterism& b) {
@@ -147,9 +178,8 @@ void Board_set::teleport_home () {
         boards[j].teleport_home();
 }
 
-void Board_set::step_move (const Asterism& aligned_destination) {
-        for (int j = 0; j < 3; j++)
-            boards[j].step_move( aligned_destination.p[j] );
+Asterism Board_set::get_position () const {
+    return Asterism( std::array<Point, 3>{ boards[0].pom_position, boards[1].pom_position, boards[2].pom_position } );
 }
 
 bool Board_set::is_destination_in_range (const Asterism& aligned_destination) const {

@@ -20,68 +20,69 @@ void Simulation::reset_fields () {
     collision_detected = false;
     fov_small_vignette_detected = false;
     fov_large_vignette_detected = false;
+    min_distance = std::numeric_limits<double>::infinity();
+    speed_rule_respected = true;
     duration = 0.;
     iterations = 0;
-    max_iterations_exceeded = false;
 }
 
-void Simulation::run (const std::vector<Asterism>& aligned_path) {
+void Simulation::run (const Trajectory& trajectory) {
     reset_fields();
 
-    if ( aligned_path.empty() ) {
-        std::cerr << "Warning: attempted to execute Simulation::run but 'path' is empty" << std::endl;
+    const auto& path = trajectory.get_waypoints();
+    if ( path.empty() ) {
+        std::cerr << "Warning: attempted to execute Simulation::run but the trajectory is empty" << std::endl;
         return;
     }
 
-    start = aligned_path.front();
-    destination = aligned_path.back();
-
+    start = path.front();
+    destination = path.back();
     start_valid = start.is_valid();
     destination_valid = destination.is_valid();
 
-    if ( !start_valid || !destination_valid ) {
-        std::cerr << "Warning: attempted to execute Simulation::run but 'path' start or destination are not valid" << std::endl;
-        return;
-    }
-
     Board_set bs;
-    bs.teleport( aligned_path.front() );
+    Asterism previous = trajectory.position(0.);
+    const int steps = static_cast<int>(std::ceil(trajectory.duration() / SIMULATION_TIME_STEP));
 
-    for (size_t i = 1; i < aligned_path.size(); i++) {
-        if ( collision_detected )
-            break;
+    for (int k = 0; k <= steps; k++) {
+        const double t = std::min(k * SIMULATION_TIME_STEP, trajectory.duration());
+        const Asterism now = trajectory.position(t);
+        bs.teleport(now);
 
-        while ( !bs.is_destination_reached( aligned_path[i] ) && !collision_detected && iterations <= MAX_ITERATIONS ) {
-            bs.step_move( aligned_path[i] );
+        for (const auto& pair : PAIRS)
+            min_distance = std::min(min_distance, bs.calculate_pair_distance(pair[0], pair[1]));
+        if ( bs.detect_collision(false) )
+            collision_detected = true;
+        if ( bs.detect_vignette_fov_small(false) )
+            fov_small_vignette_detected = true;
+        if ( bs.detect_vignette_fov_large(false) )
+            fov_large_vignette_detected = true;
 
-            if ( bs.detect_collision(false) )
-                collision_detected = true;
-            if ( bs.detect_vignette_fov_small(false) )
-                fov_small_vignette_detected = true;
-            if ( bs.detect_vignette_fov_large(false) )
-                fov_large_vignette_detected = true;
-
-            iterations += 1;
+        // the rule: never faster than the cruise speed; once it has left, a board moves until it arrives
+        for (int b = 0; b < 3 && k > 0; b++) {
+            const double travelled = distance(previous.p[b], now.p[b]);
+            if ( travelled > BOARDS_CRUISE_VELOCITY * SIMULATION_TIME_STEP + 1e-6 )
+                speed_rule_respected = false;
+            const bool between = t > trajectory.get_delays()[b] + 1e-9 && t < trajectory.arrival(b) - 1e-9;
+            if ( between && travelled < 1e-12 )
+                speed_rule_respected = false;
         }
+        previous = now;
+        iterations = k;
     }
 
-    duration = SIMULATION_TIME_STEP * iterations;
+    duration = trajectory.duration();
+    distance_from_destination = bs.calculate_distance(destination);
+    destination_reached = bs.is_destination_reached(destination);
 
     if ( collision_detected ) {
         std::cerr << "---------------------------------------------------------------------\n";
         std::cerr << "Warning: collision detected in running simulation from start asterism\n\n";
-        aligned_path.front().print(true);
+        start.print(true);
         std::cerr << "\nto destination asterism\n\n";
-        aligned_path.back().print(true);
+        destination.print(true);
         std::cerr << "---------------------------------------------------------------------\n";
     }
-
-    if ( bs.is_destination_reached( aligned_path.back() ) )
-        destination_reached = true;
-    distance_from_destination = bs.calculate_distance( aligned_path.back() );
-
-    if ( iterations > MAX_ITERATIONS )
-    max_iterations_exceeded = true;
 }
 
 void Simulation::print_results () const {
@@ -97,11 +98,12 @@ void Simulation::print_results () const {
     std::cout << "> Boards cruise velocity\t" << BOARDS_CRUISE_VELOCITY << " mm/s\n";
     std::cout << "> Movement duration\t\t\t" << duration << " s\n";
     std::cout << "> Simulation iterations\t\t" << iterations << "\n";
-    std::cout << "> Max iterations exceeded\t" << (max_iterations_exceeded? "true\n":"false\n");
     std::cout << "> Simulation time step\t\t" << SIMULATION_TIME_STEP << " s\n";
     std::cout << "> Destination reached\t\t" << (destination_reached? "true\n":"false\n");
     std::cout << "> Distance from dest\t\t" << distance_from_destination << " mm\n";
     std::cout << "> Collision detected\t\t" << (collision_detected? "true\n":"false\n");
+    std::cout << "> Min distance\t\t\t\t" << min_distance << " mm\n";
+    std::cout << "> Speed rule respected\t\t" << (speed_rule_respected? "true\n":"false\n");
     std::cout << "> FoV small vignetting\t\t" << (fov_small_vignette_detected? "true\n":"false\n");
     std::cout << "> FoV large vignetting\t\t" << (fov_large_vignette_detected? "true\n":"false\n");
 

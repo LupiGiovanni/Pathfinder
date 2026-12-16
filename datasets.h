@@ -2,10 +2,14 @@
 // Created by gionimbus on 7/15/26.
 //
 
-#ifndef LITTLE_PROGRAM_DATASETS_H
-#define LITTLE_PROGRAM_DATASETS_H
+#ifndef PATHFINDER_DATASETS_H
+#define PATHFINDER_DATASETS_H
 
 
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
 #include "Asterism.h"
 
 inline std::vector<Asterism> cedric_dataset = {
@@ -4045,4 +4049,26 @@ inline std::vector<Asterism> cedric_dataset_extended = {
 };
 
 
-#endif //LITTLE_PROGRAM_DATASETS_H
+
+// Reads a CSV dataset (one asterism per row: x0,x1,x2,y0,y1,y2; lines starting with '#' are comments),
+// the format of the data/ folder of ClaudePathfinder. Returns false if the file cannot be read.
+inline bool load_dataset (const std::string& file_name, std::vector<Asterism>& dataset) {
+    std::ifstream in (file_name);
+    if ( !in )
+        return false;
+    dataset.clear();
+    std::string line;
+    while ( std::getline(in, line) ) {
+        if ( line.empty() || line[0] == '#' )
+            continue;
+        std::stringstream ss (line);
+        double v[6];
+        char comma;
+        if ( ss >> v[0] >> comma >> v[1] >> comma >> v[2] >> comma >> v[3] >> comma >> v[4] >> comma >> v[5] )
+            dataset.emplace_back(v[0], v[1], v[2], v[3], v[4], v[5]);
+    }
+    return true;
+}
+
+
+#endif //PATHFINDER_DATASETS_H

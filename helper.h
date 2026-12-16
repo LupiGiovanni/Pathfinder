@@ -1,9 +1,10 @@
 //
 // Created by gionimbus on 7/13/26.
+// PathfinderOO: CGAL replaced by the small geometry below; constants of the new planner added.
 //
 
-#ifndef LITTLE_PROGRAM_HELPER_H
-#define LITTLE_PROGRAM_HELPER_H
+#ifndef PATHFINDER_HELPER_H
+#define PATHFINDER_HELPER_H
 
 
 #include <algorithm>
@@ -12,7 +13,8 @@
 #include <limits>
 #include <vector>
 
-// Geometry (replaces CGAL). Same names and accessors used by the rest of the code: p.x(), p.y(), polygon.push_back(...)
+// ---- Geometry (replaces CGAL) -----------------------------------------------------------------
+// Same names and accessors as the CGAL types used by the original code (p.x(), p.y(), polygon.push_back...)
 
 class Point {
 public:
@@ -22,14 +24,16 @@ public:
     double x () const { return x_; }
     double y () const { return y_; }
 
-    Point operator+ (const Point& other) const { return {x_ + other.x_, y_ + other.y_}; }
-    Point operator- (const Point& other) const { return {x_ - other.x_, y_ - other.y_}; }
+    Point operator+ (const Point& o) const { return {x_ + o.x_, y_ + o.y_}; }
+    Point operator- (const Point& o) const { return {x_ - o.x_, y_ - o.y_}; }
     Point operator* (double s) const { return {x_ * s, y_ * s}; }
     Point operator/ (double s) const { return {x_ / s, y_ / s}; }
-    Point& operator+= (const Point& other) { x_ += other.x_; y_ += other.y_; return *this; }
-    bool operator== (const Point& other) const { return x_ == other.x_ && y_ == other.y_; }
+    Point& operator+= (const Point& o) { x_ += o.x_; y_ += o.y_; return *this; }
+    bool operator== (const Point& o) const { return x_ == o.x_ && y_ == o.y_; }
+    bool operator!= (const Point& o) const { return !(*this == o); }
 
     double squared_length () const { return x_ * x_ + y_ * y_; }
+    double length () const { return std::sqrt( squared_length() ); }
 
 private:
     double x_;
@@ -38,17 +42,23 @@ private:
 
 typedef Point Vector; // a displacement is stored as a Point
 
+inline double dot (const Vector& a, const Vector& b) { return a.x() * b.x() + a.y() * b.y(); }
+inline double cross (const Vector& a, const Vector& b) { return a.x() * b.y() - a.y() * b.x(); }
+inline double distance (const Point& a, const Point& b) { return (a - b).length(); }
+
 class Polygon {
 public:
     void push_back (const Point& p) { vertices.push_back(p); }
     std::size_t size () const { return vertices.size(); }
     const Point& operator[] (std::size_t i) const { return vertices[i]; }
+    Point& operator[] (std::size_t i) { return vertices[i]; }
     const Point& next (std::size_t i) const { return vertices[(i + 1) % vertices.size()]; }
     auto begin () { return vertices.begin(); }
     auto end () { return vertices.end(); }
     auto begin () const { return vertices.begin(); }
     auto end () const { return vertices.end(); }
 
+    // Point inside the polygon or on its border (crossing number, with a 1e-6 mm tolerance on the border)
     bool contains (const Point& p) const;
 
 private:
@@ -60,15 +70,11 @@ struct Circle {
     double radius = 0.;
 };
 
-inline double dot (const Vector& a, const Vector& b) { return a.x() * b.x() + a.y() * b.y(); }
-inline double cross (const Vector& a, const Vector& b) { return a.x() * b.y() - a.y() * b.x(); }
-inline double distance (const Point& a, const Point& b) { return std::sqrt( (a - b).squared_length() ); }
-
 // Distance between point p and segment [a, b]
 inline double point_segment_distance (const Point& p, const Point& a, const Point& b) {
     const Vector ab = b - a;
-    const double length_squared = ab.squared_length();
-    double t = length_squared > 0. ? dot(p - a, ab) / length_squared : 0.;
+    const double len2 = ab.squared_length();
+    double t = len2 > 0. ? dot(p - a, ab) / len2 : 0.;
     t = std::clamp(t, 0., 1.);
     return distance(p, a + ab * t);
 }
@@ -83,7 +89,6 @@ inline double segment_distance (const Point& a, const Point& b, const Point& c, 
                       point_segment_distance(c, a, b), point_segment_distance(d, a, b) });
 }
 
-// Point inside the polygon or on its border (crossing number, 1e-6 mm tolerance on the border)
 inline bool Polygon::contains (const Point& p) const {
     bool inside = false;
     const std::size_t n = vertices.size();
@@ -102,8 +107,8 @@ inline bool Polygon::contains (const Point& p) const {
 }
 
 // Real distance between two polygons (0 if they touch, overlap or one contains the other).
-// It replaces the buffered polygons: two profiles enlarged by a buffer b touch exactly when
-// their distance is <= 2b, so the buffer becomes a distance threshold (exact also at the corners).
+// This replaces the buffered polygons of the original: two profiles enlarged by a buffer b intersect
+// exactly when their distance is < 2b, so the buffer becomes a distance threshold (exact, no offset).
 inline double polygon_distance (const Polygon& a, const Polygon& b) {
     double best = std::numeric_limits<double>::infinity();
     for (std::size_t i = 0; i < a.size(); i++)
@@ -117,23 +122,6 @@ inline double polygon_distance (const Polygon& a, const Polygon& b) {
     return best;
 }
 
-enum class Fov_options {none, fov_small_excluded, fov_large_excluded};
-constexpr auto FOV_OPTIONS = Fov_options::none;
-
-constexpr double SIMULATION_TIME_STEP = 0.1; // s
-constexpr int MAX_ITERATIONS = 10000;
-constexpr double TECHNICAL_FIELD_RADIUS = 265.2; // mm
-constexpr double BOARD_PROFILE_BUFFER_WIDTH = 10.; // mm
-constexpr double MIN_CLEARANCE = 5.; // mm, real distance always kept between two profiles during the motion (see A_star)
-constexpr double BOARDS_CRUISE_VELOCITY = 4.; // mm/s
-constexpr double DESTINATION_REACHED_TOLERANCE = BOARDS_CRUISE_VELOCITY * SIMULATION_TIME_STEP; // mm
-
-constexpr double SEARCH_GRID_SIZE = 30.; // mm, one cell of the lattice of every board
-constexpr long TIE_BREAK = 100;
-constexpr long WEIGHT = 2;
-constexpr double SEARCH_TIME_LIMIT = 300.; // ms, the A* of one move gives up after this time (empty path)
-
-// Helper functions
 // Rotation counter-clockwise around the origin
 inline void rotate (Point& point, double angle_radians) {
     const double c = std::cos(angle_radians), s = std::sin(angle_radians);
@@ -145,5 +133,41 @@ inline void rotate (Polygon& polygon, double angle_radians) {
         rotate(vertex, angle_radians);
 }
 
+// ---- Options and constants --------------------------------------------------------------------
 
-#endif //LITTLE_PROGRAM_HELPER_H
+enum class Fov_options {none, fov_small_excluded, fov_large_excluded};
+constexpr auto FOV_OPTIONS = Fov_options::none;
+
+constexpr double SIMULATION_TIME_STEP = 0.1; // s
+constexpr double TECHNICAL_FIELD_RADIUS = 265.2; // mm
+
+// Safety: the buffer of 10 mm around every profile becomes a distance of 2 * 10 mm between two profiles,
+// checked at samples at most SAMPLE_SPACING mm apart: the real distance never goes below
+// 2 * buffer - spacing = 5 mm (MIN_CLEARANCE) along the whole motion.
+constexpr double BOARD_PROFILE_BUFFER_WIDTH = 10.; // mm
+constexpr double MIN_CLEARANCE = 5.; // mm, guaranteed real distance between two profiles
+
+// THE MOTION RULE: every board moves with the same constant speed modulus; it accelerates once at the
+// start and decelerates once at the arrival. The only freedom is a delayed start.
+constexpr double BOARDS_CRUISE_VELOCITY = 4.; // mm/s
+constexpr double BOARDS_ACCELERATION = 2.; // mm/s^2 (ramps at start and arrival, centripetal at the corners)
+constexpr double BOARDS_JERK = 2.; // mm/s^3 (how fast the curvature grows along the clothoids of the corners)
+
+// Corners: clothoid - arc - clothoid, so that the velocity turns while its modulus stays 4 mm/s.
+// Curvature <= a / v^2 (radius 8 mm), sharpness dk/ds = j / v^3. Sharper corners than this are cut.
+constexpr double CORNER_SAMPLE_STEP = 0.1; // mm between the samples of a corner curve
+constexpr double CORNER_MAX_TURN = 170.; // degrees
+
+// Lattice A*
+constexpr double SEARCH_GRID_SIZE = 30.; // mm, one lattice step = 7.5 s at 4 mm/s
+constexpr double HEURISTIC_WEIGHT = 1.5;
+constexpr double MOVE_TIME_LIMIT = 300.; // ms for the whole planning of one move
+constexpr double SEARCH_TIME_LIMIT = 170.; // ms for the A* without pauses (the rest: smoothing, timing, backups)
+constexpr int LATTICE_LIMIT = 100; // cells from the start, per axis
+
+// Start delays searched by the timing (Trajectory::find_delays)
+constexpr double DELAY_STEP = 0.5; // s
+constexpr double DELAY_MAX = 40.; // s
+
+
+#endif //PATHFINDER_HELPER_H

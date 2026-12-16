@@ -3,10 +3,9 @@
 //
 
 #include "Board.h"
-#include <array>
 #include "CAD_coordinates.h"
 
-Board::Board(Board_type t): velocity(BOARDS_CRUISE_VELOCITY), type(t) {
+Board::Board(Board_type t): type(t) {
     if (t == Board_type::board_0) {
         profile.push_back(CAD_coordinates::A0);
         profile.push_back(CAD_coordinates::B0);
@@ -91,7 +90,7 @@ Board::Board(Board_type t): velocity(BOARDS_CRUISE_VELOCITY), type(t) {
         pom_safe_zone.push_back(CAD_coordinates::Q2);
     }
 
-    // Motion axes, already in our reference system: board 0 rotated by -90 degrees, board 1 by 30, board 2 by 150
+    // Motion axes in our reference system (the directions of the DX/DY tables of the original, with exact sin/cos)
     const double s3 = std::sqrt(3.) / 2.;
     if (t == Board_type::board_0)      { axis_up = Vector( 1.0,  0.0); axis_right = Vector( 0.0, -1.0); }
     else if (t == Board_type::board_1) { axis_up = Vector(-0.5,  s3 ); axis_right = Vector( s3,   0.5); }
@@ -128,33 +127,16 @@ void Board::teleport_home () {
     teleport(pom_home_position);
 }
 
-bool Board::step_move(const Point& pom_destination) {
-    if ( is_destination_reached(pom_destination) )
-        return false;
-
-    double distance_step = velocity * SIMULATION_TIME_STEP;
-    Vector displacement (pom_destination - pom_position);
-    double displacement_length = std::sqrt(displacement.squared_length());
-    Vector step_vector = (displacement / displacement_length) * distance_step;
-    teleport (pom_position + step_vector);
-
-    return true;
-}
-
 bool Board::is_point_in_pom_range (const Point& point) const {
     return pom_range.contains(point);
 }
 
 bool Board::is_destination_reached (const Point& pom_destination, double tolerance) const {
-    Vector displacement (pom_destination - pom_position);
-    if ( displacement.squared_length() <= tolerance * tolerance )
-        return true;
-    return false;
+    return calculate_distance(pom_destination) <= tolerance;
 }
 
 double Board::calculate_distance (const Point& pom_destination) const {
-    Vector displacement (pom_destination - pom_position);
-    return std::sqrt(displacement.squared_length());
+    return distance(pom_position, pom_destination);
 }
 
 double Board::calculate_distance (const Board& other) const {

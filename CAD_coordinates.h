@@ -2,8 +2,8 @@
 // Created by gionimbus on 7/13/26.
 //
 
-#ifndef LITTLE_PROGRAM_CAD_COORDINATES_H
-#define LITTLE_PROGRAM_CAD_COORDINATES_H
+#ifndef PATHFINDER_CAD_COORDINATES_H
+#define PATHFINDER_CAD_COORDINATES_H
 
 
 #include "helper.h"
@@ -92,4 +92,4 @@ namespace CAD_coordinates {
 }
 
 
-#endif //LITTLE_PROGRAM_CAD_COORDINATES_H
+#endif //PATHFINDER_CAD_COORDINATES_H

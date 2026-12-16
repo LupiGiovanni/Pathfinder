@@ -2,17 +2,22 @@
 // Created by gionimbus on 7/18/26.
 //
 
-#ifndef LITTLE_PROGRAM_ANIMATION_H
-#define LITTLE_PROGRAM_ANIMATION_H
+#ifndef PATHFINDER_ANIMATION_H
+#define PATHFINDER_ANIMATION_H
 
+#include <string>
 #include <SFML/Graphics.hpp>
 #include "Board_set.h"
+#include "Trajectory.h"
 
 
+// Plays a trajectory in time. Below the instrument: the timeline of every board (waiting / moving / arrived)
+// and the graph of the speed modulus of the three boards, with the cursor of the current time.
+// Keys: Space pause, Up/Down playback speed, R restart, Right arrow or closing the window: next move.
 class Animation {
 public:
     Animation ();
-    void animate (const std::vector<Asterism>& aligned_path);
+    void animate (const Trajectory& trajectory, const std::string& title = "");
 
 private:
     std::vector< sf::VertexArray > boards;
@@ -24,11 +29,8 @@ private:
     std::vector<sf::CircleShape> start_asterism;
     std::vector<sf::CircleShape> destination_asterism;
 
-    sf::Clock frame_clock;
-    sf::Time frame_time;
-
-    sf::Clock animation_start_clock;
-    sf::Time animation_start_time;
+    sf::Font font;
+    bool font_loaded = false;
 
     float convert_to_window_x (double x_coordinate) const;
     float convert_to_window_y (double y_coordinate) const;
@@ -40,12 +42,13 @@ private:
     void setup_boards (const Board_set& board_set);
     void setup_start_asterism (const Asterism& asterism);
     void setup_destination_asterism (const Asterism& asterism);
+    void setup_trajectories (const Trajectory& trajectory);
 
-    void clear_trajectories ();
-    void update_trajectories (const Board_set& board_set);
+    void draw_timeline (sf::RenderWindow& window, const Trajectory& trajectory, double time);
+    void draw_text (sf::RenderWindow& window, const std::string& text, float x, float y, unsigned size, sf::Color color);
 
     void rotate_clockwise_around_center (sf::ConvexShape& shape, float angle_degrees);
 };
 
 
-#endif //LITTLE_PROGRAM_ANIMATION_H
+#endif //PATHFINDER_ANIMATION_H

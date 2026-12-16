@@ -2,12 +2,13 @@
 // Created by gionimbus on 7/17/26.
 //
 
-#ifndef LITTLE_PROGRAM_SIMULATION_H
-#define LITTLE_PROGRAM_SIMULATION_H
+#ifndef PATHFINDER_SIMULATION_H
+#define PATHFINDER_SIMULATION_H
 
 
-#include "Asterism.h"
+#include "Trajectory.h"
 
+// Independent replay of a trajectory with a fixed time step on the real profiles
 struct Simulation {
         Asterism start;
         bool start_valid;
@@ -20,16 +21,17 @@ struct Simulation {
         bool collision_detected;
         bool fov_small_vignette_detected;
         bool fov_large_vignette_detected;
+        double min_distance;        // smallest distance between two profiles during the motion (mm)
+        bool speed_rule_respected;  // no board faster than the cruise speed, no stop before the arrival
 
         double duration; // s
         int iterations;
-        bool max_iterations_exceeded;
 
         Simulation ();
         void reset_fields ();
-        void run (const std::vector<Asterism>& aligned_path);
+        void run (const Trajectory& trajectory);
         void print_results () const;
 };
 
 
-#endif //LITTLE_PROGRAM_SIMULATION_H
+#endif //PATHFINDER_SIMULATION_H

@@ -2,36 +2,43 @@
 // Created by gionimbus on 7/18/26.
 //
 
+#include <cmath>
+#include <cstdio>
 #include "Animation.h"
 #include "CAD_coordinates.h"
 #include "helper.h"
 
+#ifndef PATHFINDER_ASSETS_DIR
+#define PATHFINDER_ASSETS_DIR "assets"
+#endif
+
 constexpr int BOARD_VERTICES_COUNT = 12;
 constexpr int POM_RANGE_VERTICES_COUNT = 4;
-constexpr int WINDOW_HEIGHT = 1000;
+constexpr int WINDOW_HEIGHT = 1000;        // the instrument
 constexpr int WINDOW_WIDTH = 1000;
+constexpr int PANEL_HEIGHT = 300;          // timeline and speed graph below the instrument
 constexpr double ASTERISM_CIRCLE_RADIUS = 8.;
 constexpr int CONVEX_SHAPES_TRANSPARENCY = 60;
-constexpr int FRAME_TIME = 15; // milliseconds
-constexpr int ANIMATION_START_TIME = 1000; // milliseconds
+constexpr double PLAYBACK_SPEED = 6.;      // seconds of motion per second of animation
+constexpr double END_PAUSE = 1.5;          // seconds of motion shown still at the end, before looping
+
+const sf::Color BOARD_COLORS[3] = { sf::Color(255, 90, 90), sf::Color(90, 230, 90), sf::Color(110, 140, 255) };
 
 Animation::Animation () {
     for (int j = 0; j < 3; j++) {
         boards.push_back( sf::VertexArray(sf::LineStrip, BOARD_VERTICES_COUNT+1) );
-        trajectories.push_back( sf::VertexArray(sf::Points) );
+        trajectories.push_back( sf::VertexArray(sf::LineStrip) );
         pom_ranges.push_back( sf::ConvexShape(POM_RANGE_VERTICES_COUNT) );
         start_asterism.push_back( sf::CircleShape(ASTERISM_CIRCLE_RADIUS) );
         destination_asterism.push_back( sf::CircleShape(ASTERISM_CIRCLE_RADIUS) );
     }
 
     setup_pom_ranges();
-    clear_trajectories();
     setup_fov_large();
     setup_fov_small();
     setup_technical_field();
 
-    frame_time = sf::milliseconds( FRAME_TIME );
-    animation_start_time = sf::milliseconds( ANIMATION_START_TIME );
+    font_loaded = font.loadFromFile(std::string(PATHFINDER_ASSETS_DIR) + "/DejaVuSans.ttf");
 }
 
 float Animation::convert_to_window_x (double x_coordinate) const {
@@ -107,6 +114,8 @@ void Animation::setup_boards (const Board_set& board_set) {
             boards[j][i].position = sf::Vector2f(convert_to_window_x(board_profile[i].x()), convert_to_window_y(board_profile[i].y()));
 
         boards[j][BOARD_VERTICES_COUNT].position = boards[j][0].position;
+        for (int i = 0; i <= BOARD_VERTICES_COUNT; i++)
+            boards[j][i].color = BOARD_COLORS[j];
     }
 }
 
@@ -132,24 +141,98 @@ void Animation::setup_destination_asterism (const Asterism& asterism) {
     }
 }
 
-void Animation::clear_trajectories () {
-    for (int j = 0; j < 3; j++)
+void Animation::setup_trajectories (const Trajectory& trajectory) {
+    // the path every board really follows, corner curves included
+    for (int j = 0; j < 3; j++) {
         trajectories[j].clear();
+        for (const auto& point : trajectory.get_track(j)) {
+            sf::Color c = BOARD_COLORS[j];
+            c.a = 170;
+            trajectories[j].append(sf::Vertex(sf::Vector2f(convert_to_window_x(point.x()), convert_to_window_y(point.y())), c));
+        }
+    }
 }
 
-void Animation::update_trajectories (const Board_set& board_set) {
-    std::array<Board, 3> b = board_set.boards;
+void Animation::draw_text (sf::RenderWindow& window, const std::string& text, float x, float y, unsigned size, sf::Color color) {
+    if ( !font_loaded )
+        return;
+    sf::Text t (text, font, size);
+    t.setFillColor(color);
+    t.setPosition(x, y);
+    window.draw(t);
+}
 
+void Animation::draw_timeline (sf::RenderWindow& window, const Trajectory& trajectory, double time) {
+    const float left = 70.f, right = WINDOW_WIDTH - 30.f;
+    const float top = WINDOW_HEIGHT + 10.f;
+    const double duration = std::max(trajectory.duration(), 1e-6);
+    auto to_x = [&](double t) { return left + static_cast<float>(t / duration) * (right - left); };
+
+    sf::RectangleShape background (sf::Vector2f(WINDOW_WIDTH, PANEL_HEIGHT));
+    background.setPosition(0.f, WINDOW_HEIGHT);
+    background.setFillColor(sf::Color(25, 25, 30));
+    window.draw(background);
+
+    // timeline: grey = waiting at the start (delay), colour = moving, dark = arrived
     for (int j = 0; j < 3; j++) {
-        Point pom_pos = b[j].pom_position;
-        sf::Vertex v;
-
-        v.position = sf::Vector2f(convert_to_window_x(pom_pos.x()), convert_to_window_y(pom_pos.y()));
-        v.color = sf::Color::Green;
-        v.color.a = 255;
-
-        trajectories[j].append(v);
+        const float y = top + 6.f + j * 22.f;
+        const double delay = trajectory.get_delays()[j], arrival = trajectory.arrival(j);
+        auto bar = [&](double t0, double t1, sf::Color c) {
+            if ( t1 <= t0 ) return;
+            sf::RectangleShape r (sf::Vector2f(to_x(t1) - to_x(t0), 14.f));
+            r.setPosition(to_x(t0), y);
+            r.setFillColor(c);
+            window.draw(r);
+        };
+        bar(0., delay, sf::Color(90, 90, 90));
+        bar(delay, arrival, BOARD_COLORS[j]);
+        bar(arrival, duration, sf::Color(45, 45, 55));
+        char label[64];
+        std::snprintf(label, sizeof(label), "Board %d", j);
+        draw_text(window, label, 8.f, y - 2.f, 13, BOARD_COLORS[j]);
+        std::snprintf(label, sizeof(label), "delay %.1f s  arrival %.1f s", delay, arrival);
+        draw_text(window, label, to_x(arrival) > right - 200.f ? left + 4.f : to_x(arrival) + 6.f, y - 2.f, 12, sf::Color(230, 230, 230));
     }
+
+    // speed graph
+    const float graph_top = top + 80.f, graph_bottom = WINDOW_HEIGHT + PANEL_HEIGHT - 30.f;
+    const double v_max = BOARDS_CRUISE_VELOCITY * 1.25;
+    auto to_y = [&](double v) { return graph_bottom - static_cast<float>(v / v_max) * (graph_bottom - graph_top); };
+
+    sf::VertexArray axes (sf::Lines);
+    axes.append(sf::Vertex(sf::Vector2f(left, graph_top), sf::Color(150, 150, 150)));
+    axes.append(sf::Vertex(sf::Vector2f(left, graph_bottom), sf::Color(150, 150, 150)));
+    axes.append(sf::Vertex(sf::Vector2f(left, graph_bottom), sf::Color(150, 150, 150)));
+    axes.append(sf::Vertex(sf::Vector2f(right, graph_bottom), sf::Color(150, 150, 150)));
+    for (float x = left; x < right; x += 12.f) { // cruise speed, dashed
+        axes.append(sf::Vertex(sf::Vector2f(x, to_y(BOARDS_CRUISE_VELOCITY)), sf::Color(200, 200, 120)));
+        axes.append(sf::Vertex(sf::Vector2f(std::min(x + 6.f, right), to_y(BOARDS_CRUISE_VELOCITY)), sf::Color(200, 200, 120)));
+    }
+    window.draw(axes);
+    draw_text(window, "|v| [mm/s]", 4.f, graph_top - 4.f, 12, sf::Color(200, 200, 200));
+    draw_text(window, "4", left - 16.f, to_y(BOARDS_CRUISE_VELOCITY) - 8.f, 12, sf::Color(200, 200, 120));
+    draw_text(window, "0", left - 16.f, graph_bottom - 8.f, 12, sf::Color(200, 200, 200));
+
+    constexpr int SAMPLES = 600;
+    for (int j = 0; j < 3; j++) {
+        sf::VertexArray line (sf::LineStrip);
+        for (int k = 0; k <= SAMPLES; k++) {
+            const double t = duration * k / SAMPLES;
+            // small vertical offset per board, so that equal speeds stay visible
+            line.append(sf::Vertex(sf::Vector2f(to_x(t), to_y(trajectory.speed(t)[j]) - 2.f * j), BOARD_COLORS[j]));
+        }
+        window.draw(line);
+    }
+
+    // cursor of the current time
+    sf::VertexArray cursor (sf::Lines);
+    cursor.append(sf::Vertex(sf::Vector2f(to_x(time), top), sf::Color::White));
+    cursor.append(sf::Vertex(sf::Vector2f(to_x(time), graph_bottom), sf::Color::White));
+    window.draw(cursor);
+
+    char label[96];
+    std::snprintf(label, sizeof(label), "t = %.1f s / %.1f s", time, trajectory.duration());
+    draw_text(window, label, left, graph_bottom + 6.f, 14, sf::Color::White);
 }
 
 void Animation::rotate_clockwise_around_center (sf::ConvexShape& shape, float angle_degrees) {
@@ -164,72 +247,69 @@ void Animation::rotate_clockwise_around_center (sf::ConvexShape& shape, float an
     shape.rotate(angle_degrees);
 }
 
-void Animation::animate (const std::vector<Asterism>& aligned_path) {
-    if (aligned_path.empty()) {
-        std::cout << "Warning: attempted to run Graphic_viewer::animate_A_star but 'path' is empty" << std::endl;
+void Animation::animate (const Trajectory& trajectory, const std::string& title) {
+    if ( trajectory.get_waypoints().empty() ) {
+        std::cout << "Warning: attempted to run Animation::animate but the trajectory is empty (" << trajectory.note << ")" << std::endl;
         return;
     }
 
     sf::RenderWindow window;
-    window.create(sf::VideoMode(WINDOW_WIDTH, WINDOW_HEIGHT), "", sf::Style::Close | sf::Style::Titlebar);
+    window.create(sf::VideoMode(WINDOW_WIDTH, WINDOW_HEIGHT + PANEL_HEIGHT), title, sf::Style::Close | sf::Style::Titlebar);
+    window.setFramerateLimit(60);
 
     Board_set temporary;
-    Asterism current_destination;
-    setup_start_asterism(aligned_path.front());
-    setup_destination_asterism(aligned_path.back());
+    setup_start_asterism(trajectory.get_waypoints().front());
+    setup_destination_asterism(trajectory.get_waypoints().back());
+    setup_trajectories(trajectory);
 
-    while (window.isOpen()) {
+    double time = 0.;
+    double speed = PLAYBACK_SPEED;
+    bool paused = false;
+    sf::Clock frame_clock;
 
+    while ( window.isOpen() ) {
         sf::Event event;
-
-        if (animation_start_clock.getElapsedTime() >= animation_start_time) {
-            int iterations = 0;
-            bool collision_detected = false;
-            clear_trajectories();
-            temporary.teleport(aligned_path.front());
-
-            for (int i = 1; i < aligned_path.size(); i++) {
-                if (collision_detected)
-                    break;
-
-                current_destination = aligned_path[i];
-
-                while ( ! temporary.is_destination_reached(current_destination) && ! collision_detected && iterations <= MAX_ITERATIONS ) {
-
-                    while (window.pollEvent(event)) {
-                        if (event.type == sf::Event::Closed) {
-                            window.close();
-                            return;
-                        }
-                    }
-
-                    if ( frame_clock.getElapsedTime() >= frame_time ) {
-                        update_trajectories(temporary);
-                        setup_boards(temporary);
-                        window.clear(sf::Color::Black);
-                        window.draw(technical_field);
-                        window.draw(fov_large);
-                        window.draw(fov_small);
-                        for (int j = 0; j < 3; j++) {
-                            window.draw(pom_ranges[j]);
-                            window.draw(trajectories[j]);
-                            window.draw(boards[j]);
-                            window.draw(start_asterism[j]);
-                            window.draw(destination_asterism[j]);
-                        }
-                        window.display();
-
-                        temporary.step_move(current_destination);
-                        if ( temporary.detect_collision(false) ) {
-                            collision_detected = true;
-                            std::cerr << "Collision detected while executing Simulation_animator::animate\n";
-                        }
-                        iterations += 1;
-                        frame_clock.restart();
-                    } else sf::sleep(sf::milliseconds(1));
-                }
+        while ( window.pollEvent(event) ) {
+            if ( event.type == sf::Event::Closed ) {
+                window.close();
+                return;
             }
-            animation_start_clock.restart();
-        } else sf::sleep(sf::milliseconds(10));
+            if ( event.type == sf::Event::KeyPressed ) {
+                if ( event.key.code == sf::Keyboard::Right || event.key.code == sf::Keyboard::Escape ) { window.close(); return; }
+                if ( event.key.code == sf::Keyboard::Space ) paused = !paused;
+                if ( event.key.code == sf::Keyboard::R ) time = 0.;
+                if ( event.key.code == sf::Keyboard::Up ) speed *= 1.5;
+                if ( event.key.code == sf::Keyboard::Down ) speed /= 1.5;
+            }
+        }
+
+        const double elapsed = frame_clock.restart().asSeconds();
+        if ( !paused && trajectory.verified ) {
+            time += elapsed * speed;
+            if ( time > trajectory.duration() + END_PAUSE * speed )
+                time = 0.;
+        }
+        const double shown_time = std::min(time, trajectory.duration());
+
+        temporary.teleport(trajectory.position(shown_time));
+        setup_boards(temporary);
+
+        window.clear(sf::Color::Black);
+        window.draw(technical_field);
+        window.draw(fov_large);
+        window.draw(fov_small);
+        for (int j = 0; j < 3; j++) {
+            window.draw(pom_ranges[j]);
+            window.draw(trajectories[j]);
+            window.draw(boards[j]);
+            window.draw(start_asterism[j]);
+            window.draw(destination_asterism[j]);
+        }
+        draw_text(window, title, 10.f, 8.f, 16, sf::Color::White);
+        draw_text(window, trajectory.verified ? trajectory.note : "UNSOLVED: " + trajectory.note, 10.f, 30.f, 14,
+                  trajectory.verified ? sf::Color(200, 200, 200) : sf::Color(255, 80, 80));
+        draw_text(window, "Space pause   Up/Down speed   R restart   Right next move", 10.f, WINDOW_HEIGHT - 24.f, 13, sf::Color(160, 160, 160));
+        draw_timeline(window, trajectory, shown_time);
+        window.display();
     }
 }
