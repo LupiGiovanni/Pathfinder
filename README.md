@@ -8,10 +8,8 @@ trajectory in time: where each board is, how fast it moves, and when it starts.
 
 <p align="center">
   <img src="docs/smoothing.gif" alt="A* search with smoothing" width="480"><br>
-</p>
-
-<p align="center">
   <img src="docs/delayed_starts.gif" alt="Delayed starts" width="480"><br>
+  <img src="docs/direct_motion.gif" alt="Direct motion" width="480"><br>
 </p>
 
 ---
@@ -57,10 +55,6 @@ Every board follows its own polyline with a **constant speed modulus, the same f
 - the only freedom is a **delayed start**. No stops on the way, no slower boards;
 
 If a move cannot be done this way it is **unsolved** and is not executed.
-
-<p align="center">
-  <img src="docs/direct_motion.gif" alt="Direct motion" width="480"><br>
-</p>
 
 ## How the search works
 
