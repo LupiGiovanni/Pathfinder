@@ -65,16 +65,25 @@ A move is planned by `Motion_planner::plan`. The idea in one line:
 **direct motion → synchronised A\* → smoothing → check in time and delays, or unsolved move.**
 
 ```
- assignment ──► direct motion ──safe without delays?──► done
-      │               │ no
-      │               ▼
-      │        A* without pauses (lattice, Independence Detection)
-      │               ▼
-      │        smoothing (shortcuts checked in time)
-      │               ▼
-      │        start delays (find_delays) ──► the fastest safe candidate wins
-      │               │ none is safe
-      └──────── next assignment ──► ... ──► unsolved move
+assignment
+    │
+    ▼
+direct motion ── safe? ──> done
+    │ no
+    ▼
+A* search
+    │
+    ▼
+smoothing
+    │
+    ▼
+start delays
+    │ none is safe
+    ▼
+next assignment
+    │
+    ▼
+   ...
 ```
 
 ### 1. Assignment
@@ -206,8 +215,7 @@ Benchmarks with `Pathfinder bench` (`--sequence`: every move starts where the pr
 | **Total** | **30,719** | **30,709** | | |
 
 The numbers were measured before two backup strategies (a space-time planner and the geometry of an A\* with
-pauses) were removed from the code. The 10 unsolved moves are the 9 that only those strategies could solve, plus
-move 678 → 679 of hard mode seed 2, which no strategy solves. On all the solved trajectories the independent
+pauses) were removed from the code. On all the solved trajectories the independent
 simulator finds **0 collisions**, the motion rule always respected and the arrival always exact. Unsolved moves are
 never executed.
 
