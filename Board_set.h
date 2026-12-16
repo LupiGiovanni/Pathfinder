@@ -21,10 +21,14 @@ public:
     bool detect_vignette_fov_small (bool buffer_active) const;
     bool detect_vignette_fov_large (bool buffer_active) const;
 
+    // All the valid assignments star -> board for 'destination', the best first: in range, real profiles
+    // not touching at the arrival, FoV free if requested. Ordered by the longest travel (it sets the
+    // duration of the move), then by the total travel.
+    std::vector<Asterism> list_alignments (const Asterism& destination) const;
+
     bool align (Asterism& destination);
     bool align (Asterism& start, Asterism& destination);
 
-    double calculate_distance (const Asterism& destination, const std::vector<int>& targets) const;
     double calculate_distance (const Asterism& aligned_destination) const;
 
     void teleport (const Asterism& aligned_destination);

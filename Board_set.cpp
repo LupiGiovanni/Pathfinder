@@ -2,6 +2,7 @@
 // Created by gionimbus on 7/13/26.
 //
 
+#include <algorithm>
 #include "Board_set.h"
 #include "CAD_coordinates.h"
 
@@ -57,65 +58,70 @@ bool Board_set::detect_vignette_fov_large (bool buffer_active) const {
     return false;
 }
 
-bool Board_set::align (Asterism& destination) {
+std::vector<Asterism> Board_set::list_alignments (const Asterism& destination) const {
+    const std::vector<std::array<int, 3>> permutations = { {0, 1, 2}, {0, 2, 1}, {1, 0, 2}, {1, 2, 0}, {2, 0, 1}, {2, 1, 0} };
+
+    struct Option { Asterism aligned; double longest; double total; };
+    std::vector<Option> options;
     Board_set temporary;
 
-    constexpr int permutations_count = 6;
-    const std::vector<std::vector<int>> permutations = {
-        {0, 1, 2},
-        {0, 2, 1},
-        {1, 0, 2},
-        {1, 2, 0},
-        {2, 0, 1},
-        {2, 1, 0}
-    };
+    for (const auto& permutation : permutations) {
+        Asterism aligned;
+        for (int i = 0; i < 3; i++)
+            aligned.p[i] = destination.p[ permutation[i] ];
 
-    std::vector< std::pair< std::vector<int>, double > > targets_distance_vector = {};
+        if ( ! temporary.is_destination_in_range(aligned) )
+            continue;
+        temporary.teleport(aligned);
+        if ( temporary.detect_collision(false) )
+            continue;
+        if ( FOV_OPTIONS == Fov_options::fov_small_excluded && temporary.detect_vignette_fov_small(false) )
+            continue;
+        if ( FOV_OPTIONS == Fov_options::fov_large_excluded && temporary.detect_vignette_fov_large(false) )
+            continue;
 
-    for (int i = 0; i < permutations_count; i++)
-        if ( temporary.boards[0].teleport( destination.p[ permutations[i][0] ] ) &&
-             temporary.boards[1].teleport( destination.p[ permutations[i][1] ] ) &&
-             temporary.boards[2].teleport( destination.p[ permutations[i][2] ] ) &&
-             ! temporary.detect_collision(false) )
-        {
-            temporary = *this;
-            targets_distance_vector.push_back( std::make_pair( permutations[i], temporary.calculate_distance( destination, permutations[i] ) ) );
+        Option option { aligned, 0., 0. };
+        for (int i = 0; i < 3; i++) {
+            const double d = boards[i].calculate_distance( aligned.p[i] );
+            option.longest = std::max(option.longest, d);
+            option.total += d;
         }
+        options.push_back(option);
+    }
 
-    if ( targets_distance_vector.empty() )
+    std::ranges::sort(options, [](const Option& a, const Option& b) {
+        if ( std::abs(a.longest - b.longest) > 1e-9 )
+            return a.longest < b.longest;
+        return a.total < b.total;
+    });
+
+    std::vector<Asterism> result;
+    for (const auto& option : options)
+        result.push_back(option.aligned);
+    return result;
+}
+
+bool Board_set::align (Asterism& destination) {
+    const std::vector<Asterism> alignments = list_alignments(destination);
+    if ( alignments.empty() )
         return false;
-
-    auto min_element = std::ranges::min_element(targets_distance_vector,
-            [](const std::pair< std::vector<int>, double >& a, const std::pair< std::vector<int>, double >& b) { return a.second < b.second; });
-
-    std::vector<int> targets = min_element->first;
-
-    Asterism swapped;
-    for (int i = 0; i < 3; i++)
-        swapped.p[i] = destination.p[ targets[i] ];
-
-    destination = swapped;
+    destination = alignments.front();
     return true;
 }
 
 bool Board_set::align (Asterism& start, Asterism& destination) {
+    // The start is aligned from home with the minimum total travel, as before (see TODO, question 2)
     Board_set temporary;
     temporary.teleport_home();
-    if ( !temporary.align(start) )
+    const std::vector<Asterism> start_alignments = temporary.list_alignments(start);
+    if ( start_alignments.empty() )
         return false;
+    start = *std::ranges::min_element(start_alignments, [&](const Asterism& a, const Asterism& b) {
+        return temporary.calculate_distance(a) < temporary.calculate_distance(b);
+    });
+
     temporary.teleport(start);
-    if ( !temporary.align(destination) )
-        return false;
-    return true;
-}
-
-double Board_set::calculate_distance (const Asterism& destination, const std::vector<int>& targets) const {
-    double distance = 0;
-
-    for (int i = 0; i < 3; i++)
-        distance += boards[i].calculate_distance( destination.p[ targets[i] ] );
-
-    return distance;
+    return temporary.align(destination);
 }
 
 double Board_set::calculate_distance (const Asterism& aligned_destination) const {

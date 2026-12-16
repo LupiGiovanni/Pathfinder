@@ -8,13 +8,16 @@
 
 #include "helper.h"
 
-std::vector<Asterism> A_star::search (Asterism& start, Asterism& destination) {
+std::vector<Asterism> A_star::search (const Asterism& start, const Asterism& destination) {
+    // Aligned copies: the asterisms received are not reordered
+    Asterism aligned_start = start;
+    Asterism aligned_destination = destination;
     Board_set board_set;
-    if (!board_set.align(start, destination))
+    if (!board_set.align(aligned_start, aligned_destination))
         return {};
 
-    State start_state = convert(start);
-    State goal_state = convert(destination);
+    State start_state = convert(aligned_start);
+    State goal_state = convert(aligned_destination);
 
     static constexpr std::array<bool, 3> ALL_ACTIVE = {true, true, true};
 

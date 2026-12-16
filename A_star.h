@@ -16,7 +16,7 @@
 class A_star {
 public:
     A_star () = default;
-    std::vector<Asterism> search (Asterism& start, Asterism& goal);
+    std::vector<Asterism> search (const Asterism& start, const Asterism& destination);  // the arguments are not changed
 
 private:
     struct State_hasher {
