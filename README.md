@@ -20,14 +20,13 @@ one asterism to the next **without collisions**.
 
 - [Contents](#contents)
 - [The problem](#the-problem)
-- [The motion rule](#the-motion-rule)
-- [How the search works](#how-the-search-works)
+- [Outline](#outline)
   - [1. Assignment](#1-assignment)
   - [2. Direct motion](#2-direct-motion)
   - [3. A\* search](#3-a-search)
   - [4. Smoothing](#4-smoothing)
   - [5. Check in time and delays (`Trajectory`)](#5-check-in-time-and-delays-trajectory)
-- [What it returns](#what-it-returns)
+- [The simulation](#the-simulation)
 - [The code](#the-code)
 - [Build and run](#build-and-run)
 - [Tests and results](#tests-and-results)
@@ -38,16 +37,12 @@ one asterism to the next **without collisions**.
 ## The problem
 
 - Every board has a **profile** (the CAD polygon, `CAD_coordinates.h`) and a **range**: the quadrilateral where it
-  can reach its star. The range and the motion axes of each board are rotated by 120° with respect to the others.
+  can reach its star.
 - For every move the 3 start stars and the 3 destination stars are known, but not which board goes to
   which star: the first job is to **assign** them (`Board_set::list_alignments`).
-- Two profiles must stay **at least 20 mm** apart (a 10 mm buffer per profile).
-- If the stars configuration puts two boards closer than 20 mm, the threshold of that pair drops to the distance
-  available: otherwise that move could neither start nor end.
+- Profiles have virtual buffers for additional safety.
 - Optionally the boards must not cover the field of view (`FOV_OPTIONS` in `helper.h`).
 - Planning one move must take less than **0.3 s**.
-
-## The motion rule
 
 Every board follows its own polyline with a **constant speed modulus, the same for all**:
 
@@ -58,16 +53,13 @@ Every board follows its own polyline with a **constant speed modulus, the same f
 
 If a move cannot be done this way it is **unsolved** and is not executed.
 
-## How the search works
-
-A move is planned by `Motion_planner::plan`. The idea in one line:
-**direct motion → synchronised A\* → smoothing → check in time and delays, or unsolved move.**
+## Outline
 
 ```
 assignment
     │
     ▼
-direct motion ── safe? ──> done
+direct motion ── safe? ──> done ──> simulation
     │ no
     ▼
 A* search
@@ -76,7 +68,7 @@ A* search
 smoothing
     │
     ▼
-start delays
+start delays ── safe? ──> done ──> simulation
     │ none is safe
     ▼
 next assignment
@@ -136,22 +128,19 @@ is kept only if the **real motion in time** (`Trajectory::is_valid`) stays safe 
 
 Among the direct motion, the A\* path and the smoothed path, the **fastest** safe candidate wins.
 
-## What it returns
+## The simulation
 
-`Motion_planner::plan(start, destination)` returns a `Trajectory` object:
+`Simulation` is an **independent check** of a planned trajectory: it does not use the samples or the thresholds of
+the planner. It replays the trajectory with a fixed time step of 0.1 s, moves the real board profiles to each
+position (`Board_set::teleport`) and records:
 
-| What | Type | Meaning |
-|---|---|---|
-| `get_waypoints()` | `std::vector<Asterism>` | the waypoints: (x, y) positions in mm of the three boards, from the start to the exact destination |
-| `get_delays()` | `std::array<double, 3>` | start delay of every board, in s |
-| `get_track(b)` | `std::vector<Point>` | the polyline really travelled by board `b`, with the corner curves sampled every 0.1 mm |
-| `position(t)` | `Asterism` | where the three boards are at time `t` (s) |
-| `speed(t)` | `std::array<double, 3>` | speed modulus of every board at time `t`, in mm/s |
-| `duration()`, `arrival(b)` | `double` | arrival of the last board, arrival of board `b` |
-| `verified` | `bool` | `true` if the motion was checked safe; `false` = unsolved move, not to be executed |
-| `note` | `std::string` | the geometry chosen: `"direct"`, `"A*"`, `"A* + smoothing"`, ... |
+- collisions between the profiles and the minimum distance between two boards during the whole motion;
+- vignetting of the small and large fields of view;
+- the motion rule: no board faster than the cruise speed, and no board that stops between its start and its arrival;
+- whether the destination asterism is reached, and how far from it the boards end.
 
-The motion in time is not a stored table: sample `position(t)` and `speed(t)` at the step you need.
+`Pathfinder bench` runs it on every solved move: the summary counts collisions, broken motion rules and missed
+arrivals, and the CSV has, for each move, the minimum distance, collision, arrival error and motion rule.
 
 ## The code
 
