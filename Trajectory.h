@@ -16,7 +16,7 @@
 // removed) with the SAME constant speed modulus, BOARDS_CRUISE_VELOCITY: it accelerates once when it leaves,
 // cruises at 4 mm/s along the whole path and decelerates once at the arrival. The only freedom is a delayed
 // start. No slower boards, no stops on the way. The corners are rounded with clothoid - arc - clothoid curves
-// (centripetal acceleration <= BOARDS_ACCELERATION, jerk <= BOARDS_JERK): the velocity turns, its modulus
+// (centripetal acceleration <= CORNER_ACCELERATION, jerk <= CORNER_JERK): the velocity turns, its modulus
 // stays 4 mm/s.
 //
 // The waypoints are passed "synchronised" only by the lattice A* (equal steps); after the smoothing they are

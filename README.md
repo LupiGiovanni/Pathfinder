@@ -46,7 +46,7 @@ one asterism to the next **without collisions**.
 
 Every board follows its own polyline with a **constant speed modulus, the same for all**:
 
-- it accelerates once at the start (trapezoidal ramp), cruises at constant velocity along the whole path and
+- it accelerates once at the start (S ramp), cruises at constant velocity along the whole path and
   decelerates once at the arrival;
 - corners are rounded with **clothoid - arc - clothoid** curves;
 - the only freedom is a **delayed start**. No stops on the way, no slower boards;

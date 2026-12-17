@@ -9,34 +9,79 @@
 
 namespace {
 
-// Rest-to-rest run of length L with cruise speed v and acceleration a (trapezoid; a triangle if L is too
-// short to reach v: the only case in which a board peaks below the cruise speed, and it cannot be avoided).
-double run_time (double L, double v, double a) {
+// S ramp from rest to the speed vp: the acceleration grows with jerk j, stays at its peak ap <= a, then
+// goes back to 0 with jerk j. The ramp at the arrival is the same, mirrored in time.
+struct Ramp {
+    double vp = 0., ap = 0., j = 0.;
+    double Tj = 0.;   // time of each jerk phase
+    double T = 0.;    // time of the whole ramp
+};
+
+Ramp make_ramp (double vp, double a, double j) {
+    Ramp r;
+    r.vp = vp;
+    r.j = j;
+    r.ap = std::min(a, std::sqrt(vp * j));   // a short ramp does not reach the maximum acceleration
+    r.Tj = r.ap / j;
+    r.T = vp / r.ap + r.Tj;
+    return r;
+}
+
+double ramp_length (const Ramp& r) { return r.vp * r.T / 2.; } // the speed profile is symmetric
+
+double ramp_speed (const Ramp& r, double t) {
+    if (t <= 0.) return 0.;
+    if (t >= r.T) return r.vp;
+    if (t < r.Tj) return r.j * t * t / 2.;
+    if (t > r.T - r.Tj) { const double u = r.T - t; return r.vp - r.j * u * u / 2.; }
+    return r.j * r.Tj * r.Tj / 2. + r.ap * (t - r.Tj);
+}
+
+double ramp_distance (const Ramp& r, double t) {
+    if (t <= 0.) return 0.;
+    if (t >= r.T) return ramp_length(r);
+    if (t < r.Tj) return r.j * t * t * t / 6.;
+    if (t > r.T - r.Tj) { const double u = r.T - t; return ramp_length(r) - (r.vp * u - r.j * u * u * u / 6.); }
+    const double u = t - r.Tj;
+    return r.j * r.Tj * r.Tj * r.Tj / 6. + r.j * r.Tj * r.Tj / 2. * u + r.ap * u * u / 2.;
+}
+
+// Rest-to-rest run of length L: S ramp up to the cruise speed v, cruise, S ramp down. If L is too short to
+// reach v, the peak speed is lower (the only case in which a board moves below the cruise speed).
+Ramp run_ramp (double L) {
+    const double v = BOARDS_CRUISE_VELOCITY, a = BOARDS_ACCELERATION, j = BOARDS_JERK;
+    Ramp r = make_ramp(v, a, j);
+    if (2. * ramp_length(r) <= L) return r;
+    double low = 0., high = v;   // bisection on the peak speed: the two ramps must cover exactly L
+    for (int k = 0; k < 60; k++) {
+        const double mid = (low + high) / 2.;
+        if (2. * ramp_length(make_ramp(mid, a, j)) <= L) low = mid; else high = mid;
+    }
+    return make_ramp(low, a, j);
+}
+
+double run_time (double L) {
     if (L <= 0.) return 0.;
-    if (a <= 0.) return L / v;
-    if (L >= v * v / a) return L / v + v / a;
-    return 2. * std::sqrt(L / a);
+    const Ramp r = run_ramp(L);
+    return 2. * r.T + (L - 2. * ramp_length(r)) / r.vp;
 }
 
-double run_distance (double L, double v, double a, double t) {
+double run_distance (double L, double t) {
     if (t <= 0. || L <= 0.) return 0.;
-    const double T = run_time(L, v, a);
+    const double T = run_time(L);
     if (t >= T) return L;
-    if (a <= 0.) return v * t;
-    const double peak = std::min(v, std::sqrt(L * a));
-    const double ramp = peak / a;
-    if (t < ramp) return a * t * t / 2.;
-    if (t > T - ramp) return L - a * (T - t) * (T - t) / 2.;
-    return peak * peak / (2. * a) + peak * (t - ramp);
+    const Ramp r = run_ramp(L);
+    if (t < r.T) return ramp_distance(r, t);
+    if (t > T - r.T) return L - ramp_distance(r, T - t);
+    return ramp_length(r) + r.vp * (t - r.T);
 }
 
-double run_speed (double L, double v, double a, double t) {
+double run_speed (double L, double t) {
     if (t <= 0. || L <= 0.) return 0.;
-    const double T = run_time(L, v, a);
+    const double T = run_time(L);
     if (t >= T) return 0.;
-    if (a <= 0.) return v;
-    const double peak = std::min(v, std::sqrt(L * a));
-    return std::min({ peak, a * t, a * (T - t) });
+    const Ramp r = run_ramp(L);
+    return std::min(ramp_speed(r, t), ramp_speed(r, T - t));
 }
 
 // Corner curve turning by phi > 0 to the left, in a local frame (start at the origin, heading +x):
@@ -49,8 +94,8 @@ struct Corner_curve {
 
 bool make_corner (double phi, Corner_curve& out) {
     const double v = BOARDS_CRUISE_VELOCITY;
-    const double k_max = BOARDS_ACCELERATION / (v * v);   // centripetal acceleration <= a
-    const double sigma = BOARDS_JERK / (v * v * v);        // jerk <= j along the clothoids
+    const double k_max = CORNER_ACCELERATION / (v * v);   // centripetal acceleration <= a
+    const double sigma = CORNER_JERK / (v * v * v);        // jerk <= j along the clothoids
     double Lc = k_max / sigma, La = 0., k_peak = k_max;
     if ( k_max * Lc >= phi ) {   // two clothoids are enough (each one turns by k * Lc / 2)
         Lc = std::sqrt(phi / sigma);
@@ -144,7 +189,7 @@ Trajectory::Trajectory (const std::vector<Asterism>& aligned_path, const std::ar
         for (std::size_t k = 1; k < track.points.size(); k++)
             track.cumulative.push_back( track.cumulative.back() + distance(track.points[k - 1], track.points[k]) );
         track.length = track.cumulative.back();
-        track.run_time = run_time(track.length, BOARDS_CRUISE_VELOCITY, BOARDS_ACCELERATION);
+        track.run_time = run_time(track.length);
     }
     set_delays(start_delays);
 }
@@ -155,7 +200,7 @@ void Trajectory::set_delays (const std::array<double, 3>& start_delays) {
 }
 
 double Trajectory::travelled (int board, double t) const {
-    return run_distance(tracks[board].length, BOARDS_CRUISE_VELOCITY, BOARDS_ACCELERATION, t - delays[board]);
+    return run_distance(tracks[board].length, t - delays[board]);
 }
 
 Point Trajectory::point_at (int board, double s) const {
@@ -179,7 +224,7 @@ Asterism Trajectory::position (double t) const {
 std::array<double, 3> Trajectory::speed (double t) const {
     std::array<double, 3> v {};
     for (int b = 0; b < 3; b++)
-        v[b] = run_speed(tracks[b].length, BOARDS_CRUISE_VELOCITY, BOARDS_ACCELERATION, t - delays[b]);
+        v[b] = run_speed(tracks[b].length, t - delays[b]);
     return v;
 }
 

@@ -56,10 +56,10 @@ void check_trajectory (const Trajectory& t, const std::string& what) {
     check(sim.min_distance >= guarantee - 1e-6, what + ": guaranteed distance");
     check(t.is_valid(safety), what + ": valid in time");
     // the speed modulus is the cruise speed between the ramps, corners included
-    const double v = BOARDS_CRUISE_VELOCITY, ramp = v / BOARDS_ACCELERATION;
+    const double v = BOARDS_CRUISE_VELOCITY, ramp = v / BOARDS_ACCELERATION + BOARDS_ACCELERATION / BOARDS_JERK; // S ramp
     for (int b = 0; b < 3; b++) {
         const double t0 = t.get_delays()[b], t1 = t.arrival(b);
-        if ( t.length(b) < v * v / BOARDS_ACCELERATION + 1. ) continue; // too short to reach the cruise speed
+        if ( t.length(b) < v * ramp + 1. ) continue; // too short to reach the cruise speed
         bool constant = true, never_stops = true;
         for (double s = t0 + ramp + 0.01; s < t1 - ramp - 0.01; s += 0.25) {
             const double h = 0.01;
@@ -130,7 +130,25 @@ int main () {
         goal.p[0] = home.p[0] + bs.axis_up(0) * 100.;
         const Trajectory line ({home, goal});
         const double v = BOARDS_CRUISE_VELOCITY, a = BOARDS_ACCELERATION;
-        check(std::abs(line.duration() - (100. / v + v / a)) < 1e-9, "duration of a straight run = L/v + v/a");
+        const double j = BOARDS_JERK;
+        check(std::abs(line.duration() - (100. / v + v / a + a / j)) < 1e-9, "duration of a straight run = L/v + v/a + a/j (S ramps)");
+        // acceleration and jerk along the S ramps stay below the maximum, on a long run and on short ones
+        for (double L : {100., 1.2, 0.3}) {
+            Asterism end = home;
+            end.p[0] = home.p[0] + bs.axis_up(0) * L;
+            const Trajectory run ({home, end});
+            const double dt = 1e-3;
+            double max_acc = 0., max_jerk = 0., previous_acc = 0.;
+            for (double s = 0.; s <= run.duration() + dt; s += dt) {
+                const double acc = (run.speed(s + dt)[0] - run.speed(s)[0]) / dt;
+                max_acc = std::max(max_acc, std::abs(acc));
+                if ( s > 0. ) max_jerk = std::max(max_jerk, std::abs(acc - previous_acc) / dt);
+                previous_acc = acc;
+            }
+            check(max_acc <= a * 1.01, "S ramp, run of " + std::to_string(L) + " mm: acceleration <= a (" + std::to_string(max_acc) + ")");
+            check(max_jerk <= j * 1.05, "S ramp, run of " + std::to_string(L) + " mm: jerk <= j (" + std::to_string(max_jerk) + ")");
+            check(distance(run.position(run.duration()).p[0], end.p[0]) < 1e-9, "S ramp, run of " + std::to_string(L) + " mm: exact arrival");
+        }
         check(std::abs(line.speed(line.duration() / 2.)[0] - v) < 1e-12, "cruise speed 4 mm/s");
         check(line.speed(line.duration() / 2.)[1] == 0., "a board that does not move has speed 0");
         check(distance(line.position(line.duration()).p[0], goal.p[0]) < 1e-9, "exact arrival");
@@ -159,8 +177,8 @@ int main () {
             }
         }
         check(max_turn < 0.05, "the direction never jumps (largest turn between samples " + std::to_string(max_turn) + " rad)");
-        check(max_curvature * v * v <= a * 1.02, "centripetal acceleration <= 2 mm/s^2 (" + std::to_string(max_curvature * v * v) + ")");
-        check(max_sharpness * v * v * v <= BOARDS_JERK * 1.3, "jerk on the clothoids <= 2 mm/s^3 (" + std::to_string(max_sharpness * v * v * v) + ")");
+        check(max_curvature * v * v <= CORNER_ACCELERATION * 1.02, "centripetal acceleration <= CORNER_ACCELERATION (" + std::to_string(max_curvature * v * v) + ")");
+        check(max_sharpness * v * v * v <= CORNER_JERK * 1.3, "jerk on the clothoids <= CORNER_JERK (" + std::to_string(max_sharpness * v * v * v) + ")");
         check(distance(turn.position(turn.duration()).p[0], corner.p[0]) < 1e-9, "exact arrival after a corner");
         check(turn.get_cut_corners() == 0, "a 90 degree corner is rounded, not cut");
         // a U-turn is too sharp for the rule: the corner is cut

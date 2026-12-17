@@ -150,8 +150,12 @@ constexpr double MIN_CLEARANCE = 5.; // mm, guaranteed real distance between two
 // THE MOTION RULE: every board moves with the same constant speed modulus; it accelerates once at the
 // start and decelerates once at the arrival. The only freedom is a delayed start.
 constexpr double BOARDS_CRUISE_VELOCITY = 4.; // mm/s
-constexpr double BOARDS_ACCELERATION = 2.; // mm/s^2 (ramps at start and arrival, centripetal at the corners)
-constexpr double BOARDS_JERK = 2.; // mm/s^3 (how fast the curvature grows along the clothoids of the corners)
+constexpr double BOARDS_ACCELERATION = 20.; // mm/s^2, from PLC_retta.st: maximum along the S ramps at start and arrival
+constexpr double BOARDS_JERK = 100.; // mm/s^3, from PLC_retta.st: maximum along the S ramps
+
+// Corners: kept relaxed (radius 8 mm), below the maximum acceleration and jerk of the PLC
+constexpr double CORNER_ACCELERATION = 2.; // mm/s^2, centripetal (radius 8 mm)
+constexpr double CORNER_JERK = 2.; // mm/s^3, how fast the curvature grows along the clothoids
 
 // Corners: clothoid - arc - clothoid, so that the velocity turns while its modulus stays 4 mm/s.
 // Curvature <= a / v^2 (radius 8 mm), sharpness dk/ds = j / v^3. Sharper corners than this are cut.
