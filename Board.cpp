@@ -92,9 +92,18 @@ Board::Board(Board_type t): type(t) {
 
     // Motion axes in our reference system (the directions of the DX/DY tables of the original, with exact sin/cos)
     const double s3 = std::sqrt(3.) / 2.;
-    if (t == Board_type::board_0)      { axis_up = Vector( 1.0,  0.0); axis_right = Vector( 0.0, -1.0); }
-    else if (t == Board_type::board_1) { axis_up = Vector(-0.5,  s3 ); axis_right = Vector( s3,   0.5); }
-    else                               { axis_up = Vector(-0.5, -s3 ); axis_right = Vector(-s3,   0.5); }
+    if (t == Board_type::board_0) {
+        axis_up = Vector( 1.0, 0.0);
+        axis_right = Vector( 0.0, -1.0);
+    }
+    else if (t == Board_type::board_1) {
+        axis_up = Vector(-0.5, s3 );
+        axis_right = Vector( s3, 0.5);
+    }
+    else {
+        axis_up = Vector(-0.5, -s3 );
+        axis_right = Vector(-s3, 0.5);
+    }
 
     // Rotation is needed to align the CAD reference system with ours
     rotate(profile, M_PI / 2.);
