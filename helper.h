@@ -159,7 +159,7 @@ constexpr double CORNER_JERK = 2.; // mm/s^3, how fast the curvature grows along
 
 // Corners: clothoid - arc - clothoid, so that the velocity turns while its modulus stays 4 mm/s.
 // Curvature <= a / v^2 (radius 8 mm), sharpness dk/ds = j / v^3. Sharper corners than this are cut.
-constexpr double CORNER_SAMPLE_STEP = 0.1; // mm between the samples of a corner curve
+constexpr double CORNER_SAMPLE_STEP = 0.01; // mm between the samples of a corner curve
 constexpr double CORNER_MAX_TURN = 170.; // degrees
 
 // Lattice A*
