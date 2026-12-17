@@ -2,9 +2,11 @@
   <img src="docs/banner.png" alt="Pathfinder" width="100%">
 </p>
 
-**Pathfinder** plans the motion of **three boards** that move in the same focal plane, taking their instruments from
-one asterism of three stars to the next **without ever touching each other**. For every move it returns a
-trajectory in time: where each board is, how fast it moves, and when it starts.
+**Pathfinder** is the *trajectory-generation* and *trajectory-simulation* software of the **ACS** (Anti-Collision System) of **MORFEO**, 
+the adaptive optics module of ESO's **ELT** (Extremely Large Telescope).
+
+Pathfinder plans the motion of the 3 **LOR boards** that move in the same focal plane, taking their instruments from
+one asterism to the next **without collisions**.
 
 <p align="center">
   <img src="docs/smoothing.gif" alt="A* search with smoothing" width="480"><br>
